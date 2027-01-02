@@ -156,7 +156,7 @@ import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recov
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, WORDLESS_NOISE_MS, pendingSpeechWindow, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
-import { BudgetMailHandoff, draftViewRoute, nestedBudgetMailCall, nextBudgetMail } from "@/lib/niza-budget-coordinator";
+import { BudgetMailHandoff, draftViewRoute, nestedBudgetMailCall, nextBudgetMail, openedBudgetForMail } from "@/lib/niza-budget-coordinator";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -3685,21 +3685,22 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               };
               const budgetAction:typeof onBudgetAction=budgetActionRef.current?
                 (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
+              let mailScope=originScope,mailPatient=patientAtCall;
               const offerBudgetEmail=async(patientId:number,budgetId:number,continuing=()=>true)=>{
                 const currentMail=mailOrder();
                 const active=()=>continuing()&&(!resumeMail||!!currentMail&&mailOrder()===currentMail)&&
-                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&uninterrupted()&&
+                  mailScope===handoffScope.current&&mailPatient===screenRef.current?.patientId&&uninterrupted()&&
                   orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                 if(!active())return {ok:false,sent:false,message:"Cambió la orden. No se preparó el correo."};
                 // Un segundo prepare no debe reemplazar la pregunta cuya respuesta está llegando.
                 // Validar sin permiso de ejecución contra la misma revisión del PDF y destinatario.
-                const prior=voiceInput?voiceConfirmations.pendingBudgetMail({patientId,budgetId},patientAtCall):undefined;
+                const prior=voiceInput?voiceConfirmations.pendingBudgetMail({patientId,budgetId},mailPatient):undefined;
                 if(prior&&voiceConfirmations.active()?.origin&&reviewReplyRef.current.awaits(prior.confirmationId)){
                   const args=withoutVoiceConfirmation(prior),handler=activeBudgetDelivery();
                   const question=handler?.patientId===patientId&&handler.budgetId===budgetId
                     ?await handler.run("send_budget_email",args,false)
                     :await budgetAction?.("send_budget_email",args,undefined,false);
-                  if(!active()||!voiceConfirmations.pendingBudgetMail(prior,patientAtCall))return {ok:false,sent:false,message:"Cambió la revisión. No se envió nada."};
+                  if(!active()||!voiceConfirmations.pendingBudgetMail(prior,mailPatient))return {ok:false,sent:false,message:"Cambió la revisión. No se envió nada."};
                   if(typeof question?.question==="string"&&question.question===voiceConfirmations.active()?.offer.question)
                     return {...voiceConfirmations.active()!.offer,alreadyAsked:true,prepared:true,sent:false,action:"send_budget_email",arguments:args,
                       message:inputTurns.replyInWindow()&&reviewReplyRef.current.budgetMailAt(prior.confirmationId,budgetTurnRef.current)
@@ -4287,9 +4288,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       if(launcherRef.current){viewingRef.current=true;returnToMicRef.current=true;setLauncher(false);await settle();}
                       const mode=typeof args.mode==="string"?args.mode:String(opened.mode??"detailed");
                       let result=await trace.run("post_read",()=>waitBudgetPreview({patientId,budgetId,mode,active:current}),r=>r.shown===true?"ok":"failed");
-                      if(result.shown===true&&isBudgetEmailRequest(utteranceRef.current,true))result=await offerBudgetEmail(patientId,budgetId);
+                      if(result.shown===true&&isBudgetEmailRequest(previewWords,true)){
+                        const previewForMail=()=>current()&&turnIsCurrent()&&!responseOutdated()&&!uiPausedRef.current&&
+                          !transcriptFreshRef.current&&previewWords===utteranceRef.current&&uninterrupted()&&
+                          openedBudgetForMail(opened,activeBudgetDelivery(),patientId,budgetId,patientAtCall,screenRef.current?.patientId,originScope,handoffScope.current);
+                        if(previewForMail()){
+                          mailScope=handoffScope.current;mailPatient=patientId;
+                          result={...await offerBudgetEmail(patientId,budgetId,previewForMail),shown:true};
+                        }else result={...result,sent:false,message:"El PDF se abrió. Revisa la ficha y la orden antes de preparar el correo."};
+                      }
                       void budgetAction?.("remember_budget_preview",{patientId,budgetId,pdf:result.shown===true?"visible":String(result.reason??"failed")});
-                      if(result.shown===true&&current()&&originScope===handoffScope.current)lastBudgetPatientRef.current=patientId;
+                      if(result.shown===true&&current()&&mailScope===handoffScope.current&&screenRef.current?.patientId===patientId)lastBudgetPatientRef.current=patientId;
                       output=JSON.stringify(result);
                     }
                   }else{
@@ -5656,20 +5665,21 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const nested=(item.name==="make_budget"||item.name==="save_budget_draft")&&
                   envelope.mailReview?.action==="send_budget_email"&&envelope.mailReview.needsVoiceConfirmation===true;
                 const asked=nested?envelope.mailReview:envelope;
-                // La acción que pidió confirmación puede llegar anidada al guardar o desde prepare_budget_email.
-                const mailSource=asked.action==="send_budget_email"&&typeof asked.confirmationId==="string"&&typeof asked.question==="string"
-                  ?registeredQuestion("send_budget_email",asked.confirmationId,asked.question):undefined;
-                const askedName=mailSource?"send_budget_email":item.name;
-                const askedArgs=mailSource?.args??requestedArgs;
+                  // La acción que pidió confirmación puede llegar anidada al guardar o desde prepare_budget_email.
+                  const mailSource=asked.action==="send_budget_email"&&typeof asked.confirmationId==="string"&&typeof asked.question==="string"
+                    ?registeredQuestion("send_budget_email",asked.confirmationId,asked.question):undefined;
+                  const askedName=mailSource?"send_budget_email":item.name;
+                  const askedArgs=mailSource?.args??requestedArgs;
+                  const questionScope=mailSource?mailScope:originScope,questionPatient=mailSource?mailPatient:patientAtCall;
                   if(typeof asked.confirmationId==="string"&&typeof asked.question==="string"&&
-                    originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId){
+                    questionScope===handoffScope.current&&questionPatient===screenRef.current?.patientId){
                     if(startsInChat){
                       // También pueden preguntar los ejecutores de documentos y botones.
                       // Solo asociar preguntas realmente registradas por la aplicación.
                       const source=registeredQuestion(askedName,asked.confirmationId,asked.question);
                       if(source&&askedName!=="save_clinical_review"&&askedName!=="discard_budget_draft"){
                         if(!chatOffer||chatOffer.id!==asked.confirmationId)chatOffer={id:asked.confirmationId,name:askedName,args:source.args,
-                          question:asked.question,turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall};
+                          question:asked.question,turn:budgetTurnRef.current,scope:questionScope,patient:questionPatient};
                         chatOffer.origin??=voiceActionKey(askedName,askedArgs);
                       }
                     }else{
@@ -5677,7 +5687,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       const offer={needsVoiceConfirmation:true as const,done:false as const,confirmationId:asked.confirmationId,question:asked.question,message:""};
                       const attached=voiceConfirmations.attach(askedName,offer);
                     if(attached||askedName==="send_budget_email"&&!voiceConfirmations.active()?.origin)inputTurns.asked();
-                      voiceConfirmations.askedFor(asked.confirmationId,askedName,askedArgs,patientAtCall);
+                      voiceConfirmations.askedFor(asked.confirmationId,askedName,askedArgs,questionPatient);
                       reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,mailSource?executionPolicy(askedName,askedArgs).tool:policy.tool);
                     }
                   }
@@ -5685,7 +5695,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 try{
                   channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                   delivered=true;
-                 }catch(error){
+                }catch(error){
                   const ticket=voiceConfirmations.active();
                   if(ticket?.name==="send_budget_email"&&output.includes(ticket.id))voiceConfirmations.revoke();
                   if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;

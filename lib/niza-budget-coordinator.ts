@@ -33,6 +33,15 @@ export function nestedBudgetMailCall(name:string,call:string,url:RequestInfo|URL
   }catch{/* El servidor conservará los controles del pedido original. */}
 }
 
+// Al mostrar el PDF, la aplicación puede navegar de la agenda a la ficha solicitada.
+// Solo la vista exacta, verificada y sin navegaciones intermedias admite preparar su correo.
+export function openedBudgetForMail(opened:Data,visible:{patientId:number;budgetId:number}|null,
+  patientId:number,budgetId:number,patientBefore:unknown,patientNow:unknown,scopeBefore:number,scopeNow:number){
+  return opened.navigationStarted===true&&opened.opened===true&&opened.patientId===patientId&&opened.budgetId===budgetId&&
+    visible?.patientId===patientId&&visible.budgetId===budgetId&&patientNow===patientId&&
+    scopeNow===scopeBefore+(patientBefore===patientNow?0:1);
+}
+
 type Context={scope:number;pause:number;turn:number;patient?:number|null};
 type Target={patientId:number;budgetId:number};
 const lookup=(name:string)=>name==="list_patient_budgets"||name==="list_budget_drafts";

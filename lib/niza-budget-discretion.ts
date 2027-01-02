@@ -1,11 +1,20 @@
 import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
 import {spokenPesos} from "./live-budget.ts";
+import {registeredQuestion} from "./live-voice-confirm.ts";
 
 export const discreetInstruction="Presupuestos por voz: nunca digas ni repitas importes, descuentos o totales. Solo indica valor asignado o pendiente. Ofrece mantener, cambiar o revisar después sin interrumpir.";
 const financial=/^(?:price|priceInput|unitPrice|amount|net|total|totals|subtotal|gross|discount|discountPercent|balance|paid|pendingAmount|remaining|fee|cost|value|totalAmount|totalPaid|totalDue|priceText|unitCost|sum|debt|netAmount|saldo|monto|valor|precio)$/i;
 const money=/(?:[$]\s*|CLP\s*)\d[\d., ]*|\b\d[\d.,]*\s*(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos|clp|k)\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d{4,}\b|\d+(?:[.,]\d+)?\s*%/gi;
 const wordsMoney=/\b(?:(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veinti\w+|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|[a-z]+cientos|quinientos|y)\s+)+(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos)\b/gi;
 const privateText=(s:string)=>s.replace(wordsMoney,"[valor reservado]").replace(/\s*\(en tu arancel:[^)]*\)/gi,"").replace(money,"[valor reservado]");
+// El folio y la dirección son parte de la pregunta que el profesional debe reconocer.
+// Conservar exclusivamente la pregunta de envío registrada por SpeakDent.
+function mailQuestion(source:unknown,text:unknown){
+  if(!source||typeof source!=="object"||typeof text!=="string")return false;
+  const q=source as Record<string,unknown>;
+  return q.needsVoiceConfirmation===true&&q.question===text&&typeof q.confirmationId==="string"&&
+    !!registeredQuestion("send_budget_email",q.confirmationId,text);
+}
 function project(v:unknown):unknown{
   if(Array.isArray(v))return v.map(project);
   if(!v||typeof v!=="object")return typeof v==="string"?privateText(v):v;
@@ -13,6 +22,10 @@ function project(v:unknown):unknown{
   const out:Record<string,unknown>={};
   for(const [key,value] of Object.entries(row)){
     if(financial.test(key)||["state","notes","summary","detail","area"].includes(key))continue;
+    if((key==="question"&&mailQuestion(row,value))||(key==="nextQuestion"&&mailQuestion(row.mailReview,value))){
+      out[key]=value;
+      continue;
+    }
     if(/Ids$/.test(key)&&Array.isArray(value)&&value.every(id=>typeof id==="string"||typeof id==="number")){
       out[key]=value;
       continue;

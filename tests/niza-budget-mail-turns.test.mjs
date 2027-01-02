@@ -7,15 +7,44 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { runTask } from "../app/niza-task-server.ts";
 import { liveTaskId, draftPath, mailPath } from "../lib/niza-task.ts";
-import { BudgetMailHandoff, nestedBudgetMailCall, nextBudgetMail } from "../lib/niza-budget-coordinator.ts";
+import { BudgetMailHandoff, nestedBudgetMailCall, nextBudgetMail, openedBudgetForMail } from "../lib/niza-budget-coordinator.ts";
 import { VoiceConfirmationTurns } from "../lib/niza-coordination.ts";
 import { ReviewReply } from "../lib/niza-review-acceptance.ts";
 import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
 import { NizaBudgetMail } from "../lib/niza-budget-mail.ts";
+import { discreetBudgetOutput } from "../lib/niza-budget-discretion.ts";
+import { operationPhase } from "../lib/live-orchestrator.ts";
 
 const ids={patientId:8,budgetId:21},receipt={...ids,draftId:"test",ok:true,saved:true,verified:true};
 const name="send_budget_email",question="¿Envío el presupuesto número 21 al correo de prueba?";
 const combined="Exacto, ahí sí. Bien, perfecto, guárdalo y envíalo.";
+
+test("el filtro de importes conserva solo la pregunta de envío legítima, incluido el folio de cuatro cifras",()=>{
+  const text="¿Envío el presupuesto número 4321 al correo prueba2026 arroba example punto test?";
+  const args={...ids,budgetId:4321,reviewId:"rev-4321"};
+  const review=askVoiceConfirmation(name,args,text);
+  const filter=value=>JSON.parse(discreetBudgetOutput(JSON.stringify(value)));
+  const response=filter({...receipt,budgetId:4321,sent:false,mailReview:review,nextQuestion:text,price:81000,message:"Importe $81000"});
+  assert.equal(response.mailReview.question,text);
+  assert.equal(response.nextQuestion,text);
+  assert.equal(filter(review).question,text);
+  assert.equal(JSON.stringify(response).includes("81000"),false);
+  assert.equal(operationPhase(response),"awaiting_confirmation");
+  assert.equal(operationPhase({...response,verificationFailed:true}),"failed");
+  for(const changed of [{...review,question:text+" $81000"},{...review,confirmationId:"ajena"}]){
+    const out=filter({mailReview:changed,nextQuestion:changed.question});
+    for(const field of [out.mailReview.question,out.nextQuestion])assert.doesNotMatch(field,/4321|81000/);
+  }
+  assert.equal(takeVoiceConfirmation(name,{...args,confirmationId:review.confirmationId}),true);
+  assert.notEqual(filter(review).question,text);
+});
+
+test("mostrar el borrador correcto es una observación y no un intento fallido de guardar",()=>{
+  const shown={ok:true,shown:true,visualVerified:true,draftId:"draft",saved:false};
+  assert.equal(operationPhase(shown),"observed");
+  for(const failed of [{visualVerified:false},{sent:false},{blocked:true},{verificationFailed:true},{ok:false}])
+    assert.equal(operationPhase({...shown,...failed}),"failed");
+});
 
 test("la orden compuesta con asentimientos previos prepara el envío del folio guardado",()=>{
   for(const order of [combined,"Perfecto, guárdalo y mándalo","Ahí sí bien perfecto guardalo y envialo","Niza, bien, guarda el presupuesto y envíaselo al correo del paciente"]){
@@ -214,4 +243,41 @@ test("el sí entre la creación y la entrega de la pregunta no autoriza y una re
   assert.equal(c.budgetMailProblem(exact,8),undefined);
   assert.equal(c.budgetMailProblem(exact,9),"review_order_binding");
   c.revoke();
+});
+
+test("una pregunta que rectifica el sí parcial antes del envío retira el permiso",()=>{
+  for(const words of ["Sí, ¿a qué correo?","Sí, ¿estás segura?","Sí, pero espera"]){
+    const reply=new ReviewReply();
+    reply.offered("q",1,question,name);
+    reply.hear(2,"Sí");
+    reply.grant("q");
+    assert.equal(reply.stands("q"),true);
+    reply.hear(2,words);
+    assert.equal(reply.stands("q"),false,words);
+  }
+});
+
+test("mostrar el PDF desde la agenda solo prepara si la navegación corresponde al paciente y folio exactos",()=>{
+  const opened={...ids,navigationStarted:true,opened:true};
+  const target=(visible,before,after,epoch,preview=opened)=>openedBudgetForMail(preview,visible,8,21,before,after,3,epoch);
+  assert.equal(target(ids,undefined,8,4),true);
+  assert.equal(target(ids,8,8,3),true);
+  assert.equal(target(ids,undefined,8,6),false);
+  assert.equal(target(ids,undefined,9,4),false);
+  assert.equal(target(ids,8,8,5),false);
+  assert.equal(target(null,undefined,8,4),false);
+  assert.equal(target({...ids,budgetId:22},undefined,8,4),false);
+  assert.equal(target(ids,undefined,8,4,{...opened,opened:false}),false);
+});
+
+test("un final sin parciales también fija el inicio de la ventana de respuesta",()=>{
+  for(const type of ["session.input_transcript.done","conversation.item.input_audio_transcription.completed"]){
+    const input=new LiveInputTurns();
+    input.read({type,item_id:"order",transcript:"Guarda el presupuesto",start_ms:0,end_ms:1200});
+    input.asked();
+    input.read({type,item_id:"stale",transcript:"Sí",start_ms:900,end_ms:1150});
+    assert.equal(input.replyInWindow(),false);
+    input.read({type,item_id:"valid",transcript:"Sí",start_ms:3000,end_ms:3200});
+    assert.equal(input.replyInWindow(),true);
+  }
 });

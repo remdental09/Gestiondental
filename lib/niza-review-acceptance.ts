@@ -277,7 +277,8 @@ export class ReviewReply {
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(declaresAnswer(this.name)){this.heard.set(turn,text);if(this.granted)return;}
     // El final del mismo turno puede cambiar el sentido del parcial.
-    if(turn===this.yesTurn&&this.affirmed&&(!this.granted||this.name==="send_budget_email")&&!this.affirms(text)){
+    if(turn===this.yesTurn&&this.affirmed&&(!this.granted||this.name==="send_budget_email")&&
+       (!this.affirms(text)||this.name==="send_budget_email"&&/[¿?]/.test(text))){
       this.affirmed=false;
       if(this.granted){this.withdrawn=true;return;}
     }

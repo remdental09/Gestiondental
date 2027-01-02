@@ -4,7 +4,7 @@ on:
     branches: [qa/niza-budget-turns]
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -16,6 +16,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: npm run check
       - run: CLOUDFLARE_DEPLOY=1 pnpm build
+      - name: Recorrido completo del presupuesto y envío con D1 local
+        run: |
+          npm install --prefix "$RUNNER_TEMP/budget" --no-save --package-lock=false esbuild@0.28.0 playwright@1.56.1
+          node "$RUNNER_TEMP/budget/node_modules/playwright/cli.js" install --with-deps chromium
+          export NODE_PATH="$RUNNER_TEMP/budget/node_modules"
+          export CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs --combined-order
   browser:
     runs-on: ubuntu-24.04
     permissions:
