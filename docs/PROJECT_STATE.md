@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Inicio y confirmaciones de agenda · 2 de enero de 2027
+
+Inicio agrupa sólo las dependencias compartidas de su carga estática que no usan las demás páginas. El CSS y el HTML resuelven los mismos archivos locales de Fira Sans. Después de compilar, `node scripts/check-home-chunks.mjs` comprueba que la ficha no se descargue con las páginas de importación o error y que los paneles diferidos sigan separados.
+
+La agenda de pantalla y Niza reutilizan las lecturas de recordatorios dentro de una misma consulta y espacio. Las consultas compartidas que fallan se reintentan una sola vez. La API evita devolver marcas parciales ante un fallo persistente de confirmaciones, de modo que la pantalla conserva las del último resultado válido de ese espacio. No se reintentan envíos ni cambios de citas. Pruebas en `tests/appointment-confirmations-read.test.mjs` y comparación local en `tests/bench-appointment-confirmations.mjs`.
+
 ## Aceptación local y lecturas íntegras · 2 de enero de 2027
 
 La carga de la ficha debe poder importar los módulos del DOM en Workers antes de cualquier petición. Inicio y Agenda comparten las confirmaciones por espacio y descartan respuestas antiguas. La ficha y la auditoría informan un error ante fallos transitorios de lectura. Solo se tolera la ausencia de tablas aditivas conocidas en esquemas anteriores. Recepción conserva los antecedentes clínicos al editar datos administrativos.
