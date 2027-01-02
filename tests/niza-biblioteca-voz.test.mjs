@@ -1,3 +1,4 @@
+import {controlFrame} from "./fixtures/niza-resources.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {IncidentCapture} from "../lib/niza-audio-capture.ts";
@@ -7,7 +8,7 @@ import {automaticGoal,goalChoices,libraryReport,libraryRetention,mainEvent,pickF
 import {liveLab,startLab} from "../lib/niza-live-lab.ts";
 import {engineHomes} from "../lib/niza-engines.ts";
 
-const frame=new Int16Array(3200).fill(400),wave=recoveryWave([frame],frame.length);
+const frame=controlFrame(),wave=recoveryWave([frame],frame.length);
 const bytes=async blob=>new Uint8Array(await blob.arrayBuffer());
 const event=(o={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,platform:"ios",browser:"safari",
   mode:"hands",tool:"open_patient_record",result:"selected",signal:"none",ms:10,requested:0,confirmed:0,checked:null,points:[],...o});
@@ -659,4 +660,15 @@ test("voz simultánea solo con inicio de Live y canal local diferenciado, sin ha
       assert.ok(reviewOnly(r.info));
     }
   }
+});
+
+test("la selección de un turno desordenado conserva prioridad, hora y empate estable",()=>{
+  const at=Date.now();
+  const ok=event({at:at-5}),support=event({at:at-5,tool:"intent_review",result:"blocked"});
+  const late=event({at,result:"blocked"}),early=event({at:at-1,result:"blocked"});
+  const tied={...early,id:crypto.randomUUID()};
+  assert.equal(mainEvent([ok,support]),support);
+  assert.equal(mainEvent([ok,support,late,early,tied]),early);
+  assert.equal(mainEvent([ok,support,late,tied,early]),tied);
+  assert.equal(mainEvent([event({at}),ok]),ok);
 });

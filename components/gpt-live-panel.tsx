@@ -24,7 +24,7 @@ import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useNizaClapWake } from "@/components/use-niza-clap-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { NizaDesktopDock } from "@/components/niza-desktop-dock";
 import { LayoutGrid, Mic, Paperclip, PhoneOff, Volume2, X } from "lucide-react";
@@ -75,12 +75,10 @@ import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { libraryEndpoint } from "@/lib/niza-voice-library";
-import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
 import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
 import { IncidentCapture, libraryPermit, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
 import { startSideband } from "@/lib/niza-sideband-client";
 import { operationReceipt, recordingReceipts } from "@/lib/niza-operation-client";
-import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
 import { refreshDentalNumbering, useDentalNumbering } from "@/components/dental-numbering-settings";
@@ -199,6 +197,25 @@ import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, li
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
+// El panel flotante y el inicio por voz no necesitan la interfaz de Configuración.
+// Si falla un módulo opcional no se desmontan la conversación ni sus borradores.
+const NizaVoiceIncidents = lazy(() => import("@/components/niza-voice-incidents").then(
+  module => ({ default: module.NizaVoiceIncidents }),
+  () => ({ default: () => <p role="alert">No se pudo cargar el historial de audio. Recarga al finalizar la conversación.</p> }),
+));
+const NizaDiagnostics = lazy(() => import("@/components/niza-diagnostics").then(
+  module => ({ default: module.NizaDiagnostics }),
+  () => ({ default: () => <p role="alert">No se pudo cargar el diagnóstico. Recarga al finalizar la conversación.</p> }),
+));
+
+// Estos objetos pertenecen a una instancia del panel y sobreviven a cada
+// actualización de voz. No se comparten entre usuarios ni entre montajes.
+function usePanelRef<T extends object>(create: () => T): RefObject<T> {
+  const ref = useRef<T | null>(null);
+  if (ref.current === null) ref.current = create();
+  return ref as RefObject<T>;
+}
+
 type CostSummary = {
   model: string;
   month: string;
@@ -237,8 +254,8 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
 export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { desktopDock?: HTMLElement | null; browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean,request?:typeof fetch)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
-  const specialtyActions=useRef(new NizaSpecialtyActions(commandFetch));
-  const clinicOperations=useRef(new NizaClinicOperations(commandFetch));
+  const specialtyActions=usePanelRef(() => new NizaSpecialtyActions(commandFetch));
+  const clinicOperations=usePanelRef(() => new NizaClinicOperations(commandFetch));
   const clinicalTargetRef=useRef(onClinicalTarget);
   useEffect(()=>{clinicalTargetRef.current=onClinicalTarget},[onClinicalTarget]);
   const specialtyRef=useRef(onSpecialty);
@@ -260,16 +277,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const placeRef = useRef(place);
   useEffect(() => { placeRef.current = place; }, [place]);
   // Pantalla exacta (sección, pestaña y ficha) para devolverle a Niza dónde quedó tras cada acción.
-  const clinicalContext = useRef(new ClinicalContext());
-  const visitRef=useRef(new ClinicalVisit());
+  const clinicalContext = usePanelRef(() => new ClinicalContext());
+  const visitRef=usePanelRef(() => new ClinicalVisit());
   const screenRef = useRef(screen);
   const taskScopeRef = useRef(taskScope);
-  const taskMemory = useRef(new TaskMemory());
+  const taskMemory = usePanelRef(() => new TaskMemory());
   useEffect(() => { taskMemory.current.clear(); }, [taskScope, screen?.patientId]);
   useEffect(() => { taskScopeRef.current = taskScope; }, [taskScope]);
   // El teléfono muestra Manos libres antes de tener las fichas: ninguna función corre hasta que llegan.
   const recordsReadyRef = useRef(recordsReady);
-  const readiness=useRef(new DispatchSignal());
+  const readiness=usePanelRef(() => new DispatchSignal());
   useEffect(() => { recordsReadyRef.current = recordsReady; readiness.current.notify(); }, [recordsReady]);
   // Cuánto estuvo «Cargando Niza…» en pantalla en esta apertura (lo mide el script de app/layout.tsx).
   const [startSeconds, setStartSeconds] = useState("");
@@ -279,7 +296,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     window.addEventListener("niza-start-time", show);
     return () => window.removeEventListener("niza-start-time", show);
   }, []);
-  const handWatchRef = useRef(new HandChangeWatch());
+  const handWatchRef = usePanelRef(() => new HandChangeWatch());
   useEffect(() => {
     screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId);
     // Un cambio de sección, pestaña o ficha que Niza no hizo es del profesional: se le avisa en su siguiente resultado (lib/live-hand-change.ts).
@@ -311,7 +328,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     }
   };
   // Estructura del formulario abierto: Niza la recibe una vez, apenas se abre (lib/niza-form-map.ts).
-  const formGateRef = useRef(new FormOutlineGate());
+  const formGateRef = usePanelRef(() => new FormOutlineGate());
   // Niza lee y nombra las piezas con la nomenclatura de Configuración, también si cambia con ella abierta.
   const { numbering: dentalNumbering } = useDentalNumbering();
   const lastNumbering = useRef(dentalNumbering);
@@ -334,7 +351,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationNotice, setNavigationMessage] = useState<NavigationNotice>("");
   const appointmentCommunicationRef = useRef<AppointmentCommunication>(null);
-  const appointmentEmailSession = useRef(newAppointmentEmailSession());
+  const appointmentEmailSession = usePanelRef(newAppointmentEmailSession);
   const [appointmentWhatsApp, setAppointmentWhatsApp] = useState<{url:string;patientName:string;day:string;time:string}|null>(null);
   const communicationEpoch = useRef(0);
   const detachedCommunicationTurn = useRef<number|null>(null);
@@ -362,7 +379,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => () => { if (activityTimer.current) clearTimeout(activityTimer.current); }, []);
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
-  const orchestratorRef = useRef(new LiveOrchestrator());
+  const orchestratorRef = usePanelRef(() => new LiveOrchestrator());
   const interruptedTask = orchestratorRef.current.continuity;
   useEffect(()=>{interruptedTask.clear();},[interruptedTask,taskScope,screen?.patientId]);
   const monitorRef = useRef<ClinicalMonitor | null>(null);
@@ -382,8 +399,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   // Frases finales recientes: un RUT dictado con pausas llega en varias (lib/live-rut-guard.ts las une).
   const recentUtterancesRef = useRef<{ turn: number; text: string; at: number }[]>([]);
   const previousUtterances = () => { const turn = budgetTurnRef.current, now = Date.now(); return recentUtterancesRef.current.filter(item => item.turn < turn && item.turn >= turn - 3 && now - item.at <= 30_000).map(item => item.text); };
-  const rutGuard = useRef(new LiveRutGuard());
-  const phoneGuard = useRef(new LivePhoneGuard());
+  const rutGuard = usePanelRef(() => new LiveRutGuard());
+  const phoneGuard = usePanelRef(() => new LivePhoneGuard());
   // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
   const budgetTurnRef=useRef(0);
   /** Turno en que el profesional ordenó descartar borradores: un «sí» suelto en el turno siguiente sigue esa orden. */
@@ -401,7 +418,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   // Lo oído en cada intervención, para saber si cambia una orden ya pedida, y la última que trajo algo más que cortesía.
   const heardTurnsRef=useRef<HeardTurn[]>([]);
   const lastOrderTurnRef=useRef(-1);
-  const reviewReplyRef=useRef(new ReviewReply());
+  const reviewReplyRef=usePanelRef(() => new ReviewReply());
   const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
     // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
     const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
@@ -463,14 +480,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
 
   const [uiStopNotice, setUiStopNotice] = useState("");
   // «Detente»: además del desplazamiento, frena lo que quedó en cola y lleva la cuenta de lo hecho (lib/live-stop-ledger.ts).
-  const stopLedgerRef = useRef(new LiveStopLedger());
+  const stopLedgerRef = usePanelRef(() => new LiveStopLedger());
   // Una sola fuente de pausa. Una herramienta que termina tarde no puede rearmarla.
   const uiPausedRef = {get current(){return stopLedgerRef.current.stopped;}};
   const notePause=(stage:StopSource|"pause_released")=>monitorRef.current?.pauseObservation(
     textTransportRef.current?"text":nizaModeRef.current==="manos"?"hands":"screen",stage);
   const scrollStoppedRef = useRef(false);
   // La orden nueva también cuenta cuando GPT-Live la entrega solo por trozos, sin transcripción final (lib/live-order-resume.ts).
-  const orderAfterStopRef = useRef(new OrderAfterStop());
+  const orderAfterStopRef = usePanelRef(() => new OrderAfterStop());
   /** Cuándo empezó la última respuesta del modelo. */
   const responseStartedAtRef = useRef(0);
   const orderResumeTimerRef = useRef<number | null>(null);
@@ -665,7 +682,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [chatText, setChatText] = useState("");
   const [attachedImage,setAttachedImage]=useState<File|null>(null);
   const attachedImageRef=useRef<File|null>(null);
-  const attachmentIntake=useRef(new AttachmentIntake());
+  const attachmentIntake=usePanelRef(() => new AttachmentIntake());
   const attachImage=(file:File|null)=>{attachmentIntake.current.clear();attachedImageRef.current=file;setAttachedImage(file);};
   const [chatBusy, setChatBusy] = useState(false);
   const chatBusyRef = useRef(false);
@@ -683,7 +700,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text";at?:string;audio?:ChatNote}[]>([]);
   // Audio del mensaje hablado: se adjunta solo al mensaje con ese mismo texto y en esa conversación.
   const chatNoteRef=useRef<{conversation:string|null;text:string;blob:Blob;note:ChatNote}|null>(null);
-  const chatNoteUrls=useRef(new Set<string>());
+  const chatNoteUrls=usePanelRef(() => new Set<string>());
   // Libera la grabación local cuando su mensaje ya no está o pasó a leerse del servidor.
   useEffect(()=>{
     const used=new Set(chatHistory.map(item=>item.audio?.src));
@@ -696,7 +713,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const chatSentAtRef=useRef(0);
   const chatHistoryElement = useRef<HTMLDivElement>(null);
   const chatFollowLatest = useRef(true);
-  const chatDrafts = useRef(new Map<string,string>());
+  const chatDrafts = usePanelRef(() => new Map<string,string>());
   const [confirmDeleteChat,setConfirmDeleteChat]=useState(false);
   const archive = useNizaChatHistory(
     rows => { chatFollowLatest.current=true; setChatHistory(chatTurnMessages(rows)); },
@@ -765,9 +782,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       setConfirmDeleteChat(false); archive.cancel(); chatOpenRef.current = false; setChatOpen(false); setError("");
     }
   };
-  const interruptedEffects=useRef(new InterruptedEffects());
-  const announcements=useRef(new BudgetAnnouncements());
-  const dictationAnnouncements=useRef(new DictationAnnouncements());
+  const interruptedEffects=usePanelRef(() => new InterruptedEffects());
+  const announcements=usePanelRef(() => new BudgetAnnouncements());
+  const dictationAnnouncements=usePanelRef(() => new DictationAnnouncements());
   const sendQueuedChat = () => {
     const text=queuedChatRef.current, channel=channelRef.current;
     if (!text || !chatOpenRef.current || !textTransportRef.current || chatBusyRef.current || !channel || channel.readyState!=="open" || !liveStartedRef.current || voiceStatusRef.current!=="connected" || !requestChatResponseRef.current) return;
@@ -1022,7 +1039,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (restoredTask.current) return "Se recargó la aplicación. Antes de retomar, pide identificar al paciente y comprueba la ficha. No ejecutes acciones automáticamente. " + resumeInstruction(task);
     return resumeInstruction(taskRef.current);
   };
-  const resumeJournal = useRef(new LiveResumeJournal());
+  const resumeJournal = usePanelRef(() => new LiveResumeJournal());
   useEffect(() => { resumeJournal.current.bindPatient(screen?.patientId); }, [screen?.patientId]);
   const guardCloseRef = useRef<Promise<unknown>>(Promise.resolve());
   const personalCreditRef = useRef(false);
@@ -1030,7 +1047,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const callResumePendingRef = useRef(false);
   const callResumeConfirmationPendingRef = useRef(false);
   const [resumePromptVisible, showResumePrompt] = useState(false);
-  const callResumeReplyRef = useRef(new CallResumeReply());
+  const callResumeReplyRef = usePanelRef(() => new CallResumeReply());
   const callResumeSettleRef = useRef<number | null>(null);
   const setCallResumePending = (pending:boolean) => {
     callResumeReplyRef.current.reset();
@@ -1102,7 +1119,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const activityRef = useRef(false);
   const pendingCallsRef = useRef(0);
   const responseBusyRef = useRef(false);
-  const activeResponseIdsRef = useRef<Set<string>>(new Set());
+  const activeResponseIdsRef = usePanelRef(() => new Set<string>());
   const awaitingToolReplyRef = useRef(false);
   // Reloj de silencio (lib/live-idle.ts, silenceVerdict): lo lleva el panel para no cortar mientras Niza trabaja.
   const delegatingRef = useRef(false);
@@ -1115,7 +1132,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   /** Lo último que se oyó de Niza (por trozos) termina en una pregunta. */
   const askedByVoiceRef = useRef(false);
   // Diagnóstico del corte por silencio: últimos eventos técnicos (sin contenido) y cuándo habló cada uno.
-  const silenceTraceRef = useRef(new SilenceTrace());
+  const silenceTraceRef = usePanelRef(() => new SilenceTrace());
   const userVoiceAtRef = useRef<number | null>(null);
   // Última vez que el profesional dijo palabras (transcripción con texto; el ruido no cuenta).
   const userSaidAtRef = useRef<number | null>(null);
@@ -1125,7 +1142,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [reportMissing, setReportMissing] = useState(false);
   const [idleNotice, setIdleNotice] = useState("");
   useEffect(()=>watchTasks(setIdleNotice),[]);
-  const efficiencyRef=useRef(emptyEfficiency());
+  const efficiencyRef=usePanelRef(emptyEfficiency);
   const efficiencyTickRef=useRef(0);
   const heartbeatAtRef=useRef(0);
   const heartbeatBusyRef=useRef(false);
@@ -1134,7 +1151,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const finalizedRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
   // Colgar por voz (lib/live-hangup.ts): «chao», «terminar», «cuelga», «hasta acá nomás» hacen lo mismo que el botón.
-  const hangUpRef = useRef(new HangUpListener());
+  const hangUpRef = usePanelRef(() => new HangUpListener());
   const hangUpTimerRef = useRef<number | null>(null);
   const hangUpSettleTimerRef = useRef<number | null>(null);
   const hangUpRequestedRef = useRef(false);
@@ -7022,8 +7039,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
-      <NizaVoiceIncidents key={taskScope} active={captureStatus!=="off"} />
-      <NizaDiagnostics />
+      <Suspense fallback={<p role="status" className="text-sm text-[#6b6a7c]">Cargando historial de audio…</p>}>
+        <NizaVoiceIncidents key={taskScope} active={captureStatus!=="off"} />
+      </Suspense>
+      <Suspense fallback={<p role="status" className="text-sm text-[#6b6a7c]">Cargando diagnóstico de Niza…</p>}>
+        <NizaDiagnostics />
+      </Suspense>
       </>}
 
       {!chatOpen && <div className="flex flex-wrap items-center gap-3">

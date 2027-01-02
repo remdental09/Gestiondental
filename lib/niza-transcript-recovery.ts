@@ -1,3 +1,5 @@
+import {monoFrame,OutputEcho,quietOutput,RATE,recoveryWave} from "./niza-audio-frames.ts";
+export {OutputEcho,recoveryWave} from "./niza-audio-frames.ts";
 import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
 /**
  * Respaldo de transcripción por intervención, no por herramienta.
@@ -6,7 +8,7 @@ import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
  */
 export type RecoveryStamp={diagnosticTurn?:number;review?:boolean;budgetMail?:boolean;turn:number;scope:string;partial:string;question?:string};
 type Clip={failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
-const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
+const PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 // Solo tras oír la pregunta exacta y observar la salida sin voz local. PRE sigue
 // siendo el margen normal en cualquier otro inicio o después de una interrupción.
@@ -52,15 +54,6 @@ function extendsOrdinaryPartial(previous:string,next:string){
   const a=normalized(previous),b=normalized(next);
   return !!a&&a!=="si"&&a!=="s"&&b.startsWith(a+" ")&&
     !/^(?:no|pero|esper\w*|corrig\w*|cambi\w*|mejor|deten\w*|cancel\w*)\b/.test(b.slice(a.length+1));
-}
-export function recoveryWave(frames:readonly Int16Array[],samples:number):Blob{
-  const buf=new ArrayBuffer(44+samples*2),v=new DataView(buf);
-  const ascii=(offset:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(offset+i,s.charCodeAt(i));};
-  ascii(0,"RIFF");v.setUint32(4,36+samples*2,true);ascii(8,"WAVE");ascii(12,"fmt ");
-  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,RATE,true);
-  v.setUint32(28,RATE*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ascii(36,"data");v.setUint32(40,samples*2,true);
-  let offset=44;for(const frame of frames)for(const sample of frame){v.setInt16(offset,sample,true);offset+=2;}
-  return new Blob([buf],{type:"audio/wav"});
 }
 type RecoveryEnv={
   android?:boolean;
@@ -439,47 +432,6 @@ export class TranscriptRecovery {
   }
 }
 
-function monoFrame(input:AudioBuffer){
-  const data=input.getChannelData(0),factor=input.sampleRate/RATE,n=Math.floor(data.length/factor);
-  const pcm=new Int16Array(n);let power=0;
-  for(let i=0;i<n;i++){const a=Math.floor(i*factor),b=Math.min(data.length,Math.max(a+1,Math.floor((i+1)*factor)));let x=0;for(let j=a;j<b;j++)x+=data[j];x/=(b-a);power+=x*x;pcm[i]=Math.round(Math.max(-1,Math.min(1,x))*32767);}
-  return {pcm,voice:power/n>0.0001};
-}
-
-// Solo una copia acústica de la salida ya reproducida. El residuo de la
-// ventana completa debe ser inferior al umbral de voz incluso con desfase.
-// Nunca se resta audio para transcribirlo ni se conserva más de 160 ms.
-export class OutputEcho {
-  private tail=new Float32Array(0);
-  clear(){this.tail=new Float32Array(0);}
-  sample(mic:Float32Array,remote:Float32Array,rate:number){
-    if(mic.length!==remote.length||mic.length<256||!Number.isFinite(rate)||rate<8000||rate>192000){
-      this.clear();return false;
-    }
-    const n=mic.length,history=this.tail.length;
-    const out=new Float32Array(history+n);
-    out.set(this.tail);out.set(remote,history);
-    this.tail=out.slice(-Math.round(rate*.16));
-    let power=0,dc=0;
-    for(const x of mic){power+=x*x;dc+=x;}
-    if((power-dc*dc/n)/n<=.0001)return false;
-    // Descartar retardos imposibles con ocho muestras antes de comparar
-    // toda la ventana. Ante duda el micrófono se trata como voz nueva.
-    const stride=Math.floor(n/8);
-    for(let i=history;i>=0;i--){
-      let dot=0,energy=0,local=0;
-      for(let j=0;j<n;j+=stride){
-        const x=out[i+j],y=mic[j];dot+=x*y;energy+=x*x;local+=y*y;
-      }
-      if(local<.00001||energy===0||dot<=0||dot*dot<.98*energy*local)continue;
-      dot=energy=0;
-      for(let j=0;j<n;j++){const x=out[i+j];dot+=x*mic[j];energy+=x*x;}
-      if(energy/n>.00006&&dot>0&&dot<=energy*1.2&&power-dot*dot/energy<Math.min(power*.002,n*.000002))return true;
-    }
-    return false;
-  }
-}
-
 /** Captura mono efímera desde la misma pista ya autorizada para Live. Salida siempre muda. */
 export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean;outputOnly?:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">&{disconnect?:(outputOnly?:boolean)=>void}){
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
@@ -541,12 +493,10 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           let isolated=current.quiet;
           const knownOutput=!!(activeTrack(remote)&&(channels?e.inputBuffer.numberOfChannels===2:analyser&&remoteSamples));
           if(channels&&knownOutput){
-            const samples=e.inputBuffer.getChannelData(1);
-            let sum=0;for(const x of samples)sum+=x*x;
-            isolated=sum/samples.length<0.00006;
+            isolated=quietOutput(e.inputBuffer.getChannelData(1));
           }else if(analyser&&remoteSamples&&knownOutput){
-            analyser.getFloatTimeDomainData(remoteSamples);let sum=0;for(const x of remoteSamples)sum+=x*x;
-            isolated=sum/remoteSamples.length<0.00006;
+            analyser.getFloatTimeDomainData(remoteSamples);
+            isolated=quietOutput(remoteSamples);
           }
           const {pcm,voice}=monoFrame(e.inputBuffer);
           let outputOnly=false;

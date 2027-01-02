@@ -37,26 +37,30 @@ class MicBuffer{
   private cursor=0;
   private available=0;
   write(frame:Int16Array,free:boolean){
-    const tail=frame.subarray(-this.data.length);
-    const n=Math.min(tail.length,this.data.length-this.cursor);
-    this.data.set(tail.subarray(0,n),this.cursor);
-    this.data.set(tail.subarray(n),0);
+    if(!free){this.clear();return;}
+    const tail=frame.length>this.data.length?frame.subarray(-this.data.length):frame;
+    const room=this.data.length-this.cursor;
+    if(tail.length<=room)this.data.set(tail,this.cursor);
+    else{
+      this.data.set(tail.subarray(0,room),this.cursor);
+      this.data.set(tail.subarray(room),0);
+    }
     this.cursor=(this.cursor+tail.length)%this.data.length;
-    this.available=free?Math.min(this.available+tail.length,this.data.length):0;
+    this.available=Math.min(this.available+tail.length,this.data.length);
   }
   start(){
     const n=this.available,from=(this.cursor+this.data.length-n)%this.data.length;
     const head=this.data.subarray(from,from+n),out=new Int16Array(n);
     out.set(head);out.set(this.data.subarray(0,n-head.length),head.length);
-    this.available=0;
+    this.clear();
     return out;
   }
-  clear(){this.data.fill(0);this.cursor=this.available=0;}
+  clear(){if(this.available)this.data.fill(0);this.cursor=this.available=0;}
 }
 
 // El coordinador puede cerrar los diagnósticos hasta tres minutos después.
 const retentionMs=200000, maxTurns=64, maxSamples=180*16000, maxPending=256;
-const pauseSamples=160*16;
+const pauseSamples=160*16,maxSegmentSamples=35*16000;
 type Boundary={frame:number;n:number;voiced:number;silence:number;at:number};
 class Segment{
   owner?:number;
@@ -86,7 +90,7 @@ class Segment{
   created=Date.now();
   add(frame:Int16Array,voice:boolean,remote=false){
     if(this.ended)return;
-    const remaining=35*16000-this.n;
+    const remaining=maxSegmentSamples-this.n;
     if(frame.length>remaining){
       this.cut="limit";this.ended=Date.now();
       if(!remaining)return;
@@ -109,11 +113,16 @@ class Segment{
     this.frames=[...previous.frames,...this.frames];
     this.n+=previous.n;this.voiced+=previous.voiced;
     this.cut||=previous.cut;
-    while(this.n>35*16000){
+    if(this.n>maxSegmentSamples){
       this.cut="limit";
-      const first=this.frames[0],trim=Math.min(first.length,this.n-35*16000);
-      if(trim===first.length)this.frames.shift();else this.frames[0]=first.slice(trim);
-      this.n-=trim;
+      let skip=0,trim=this.n-maxSegmentSamples;
+      while(trim>=this.frames[skip].length){
+        trim-=this.frames[skip].length;
+        skip++;
+      }
+      this.frames=this.frames.slice(skip);
+      if(trim)this.frames[0]=this.frames[0].slice(trim);
+      this.n=maxSegmentSamples;
     }
     this.voiced=Math.min(this.n,this.voiced);
   }
@@ -125,16 +134,33 @@ type Utterance={output?:Segment;outputAt?:number;partial:string;incompatible:str
   calls?:Operation[];timer?:ReturnType<typeof setTimeout>};
 type Delivery=(e:Operation,body:Blob,signal:AbortSignal,linked:Operation[])=>Promise<boolean>;
 
+// La revocación también debe soltar el cuerpo de audio mientras espera su acuse
+// o entre dos intentos. Colgar con entrega autorizada no revoca esta señal.
+function waitForUpload(signal:AbortSignal,ms:number,receipt?:Promise<boolean>){
+  return new Promise<boolean>(resolve=>{
+    const finish=(ok:boolean)=>{
+      clearTimeout(timer);
+      signal.removeEventListener("abort",abort);
+      resolve(ok);
+    };
+    const abort=()=>finish(false);
+    const timer=setTimeout(()=>finish(!receipt),ms);
+    if(signal.aborted){abort();return;}
+    signal.addEventListener("abort",abort,{once:true});
+    receipt?.then(finish,abort);
+  });
+}
+
 export async function uploadIncident(grant:Grant,receipt:Promise<boolean>|undefined,body:Blob,signal:AbortSignal,endpoint=incidentEndpoint,report?:(status:"receipt"|"upload"|"saved")=>void){
   if(signal.aborted)return false;
   if(!receipt){report?.("receipt");return false;}
-  let timeout:ReturnType<typeof setTimeout>|undefined;
-  try{
-    if(!await Promise.race([receipt,new Promise<false>(resolve=>{timeout=setTimeout(()=>resolve(false),endpoint===libraryEndpoint?45000:15000);})])||
-       signal.aborted||Date.now()>=grant.until){if(!signal.aborted)report?.("receipt");return false;}
-  }finally{clearTimeout(timeout);}
+  const accepted=await waitForUpload(signal,endpoint===libraryEndpoint?45000:15000,receipt);
+  if(!accepted||signal.aborted||Date.now()>=grant.until){
+    if(!signal.aborted)report?.("receipt");
+    return false;
+  }
   for(let attempt=0;attempt<(endpoint===libraryEndpoint?3:1);attempt++){
-    if(attempt)await new Promise(resolve=>setTimeout(resolve,350*attempt));
+    if(attempt&&!await waitForUpload(signal,350*attempt))return false;
     if(signal.aborted)return false;
     if(Date.now()>=grant.until){report?.("receipt");return false;}
     try{
