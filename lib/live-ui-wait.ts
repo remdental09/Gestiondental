@@ -1,20 +1,25 @@
 // Generación compartida por la pantalla de esta pestaña. Reanudar jamás
 // reactiva promesas que pertenecían al turno interrumpido.
-let generation = new AbortController();
+// Workers importa la vista fuera de una petición. El controlador pertenece
+// al primer observador de la pestaña, nunca a la inicialización del módulo.
+let generation: AbortController | undefined;
+function currentSignal() {
+  return (generation ??= new AbortController()).signal;
+}
 export function trackUiInterrupt() {
-  const {signal} = generation;
+  const signal = currentSignal();
   return () => signal.aborted;
 }
 export function interruptUiWaits() {
   const pending = generation;
-  generation = new AbortController();
-  pending.abort();
+  generation = undefined;
+  pending?.abort();
 }
 
 // Observación de solo lectura. Agrupar mutaciones de React y conservar un
 // sondeo para cambios CSS o .value que el navegador no anuncia al observador.
 export function waitForUiMatch<T>(read:()=>T|null, timeout:number):Promise<T|null> {
-  const {signal} = generation;
+  const signal = currentSignal();
   return new Promise(resolve=>{
     const doc=typeof document==="undefined"?undefined:document;
     let observer:MutationObserver|undefined;
