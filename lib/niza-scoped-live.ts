@@ -5,7 +5,7 @@ import {goal,pcmOK,applyDecision,type Goal,type Verdict} from "./niza-conversati
 import {subjects,type Subject} from "./niza-simulation.ts";
 import type {Operation} from "./niza-operations.ts";
 
-type Socket={accept():void;send(s:string):void;close():void;addEventListener(type:string,cb:(event:{data?:unknown})=>void):void};
+type Socket={accept():void;send(s:string):void;close():void;addEventListener(type:string,cb:(event:{data?:unknown;code?:number})=>void):void};
 const model=LIVE_VOICE_MODELS[1];
 // El objetivo esperado se mantiene fuera de la sesión. Ninguna herramienta clínica se registra en este canal.
 type Original={tool:Operation["tool"];question:string};
@@ -32,14 +32,19 @@ export function startLab(kind:Subject|Original|Rehearsal){
 export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subject|Original|Rehearsal,expected:Goal|null,profile:Pick<Operation,"platform"|"browser">,request:typeof fetch=fetch):Promise<Verdict>{
  if(!key||(typeof kind==="string"?!pcmOK(pcm):pcm.length<4800||pcm.length>35*48000||pcm.length%2!==0))return {state:"connection"};
  let socket:Socket;
+ // El plazo de apertura no debe cancelar el WebSocket ya establecido.
+ const opening=new AbortController();
+ const timer=setTimeout(()=>opening.abort(),8000);
  try{
-   const r=await request("https://api.openai.com/v1/live/sessions",{headers:{Upgrade:"websocket",Authorization:"Bearer "+key,"OpenAI-Safety-Identifier":"lab_"+owner},signal:AbortSignal.timeout(8000)});
+   const r=await request("https://api.openai.com/v1/live/sessions",{headers:{Upgrade:"websocket",Authorization:"Bearer "+key,"OpenAI-Safety-Identifier":"lab_"+owner},signal:opening.signal});
    const ws=(r as unknown as {webSocket?:Socket}).webSocket;
    if(!ws||r.status!==101){if(typeof kind==="object"&&"probe" in kind)kind.probe?.onStage("handshake");return {state:"provider"};}
    socket=ws;
- }catch{return {state:"connection"};}
+ }catch{return {state:"connection"};}finally{clearTimeout(timer)}
  const rehearsal=typeof kind!=="string"&&"tools" in kind?kind:undefined;
  const reads=new Set<string>();
+ const seen=new Map<string,{name:string;args:string}>();
+ const began=Date.now();
  const probe=rehearsal?.probe;
  let ambiguous=false,words="",withdrawn=false,picked:string|undefined,decisionArgs="",initial="",final=false,quiet=false,lastWord=0,ended=false;
  const result=await new Promise<Verdict>(resolve=>{
@@ -48,19 +53,33 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
    let state:Verdict["state"]="timeout";
    const end=(closed=false,seconds?:number)=>{
      if(done)return;
-     done=true;clearInterval(stream);clearTimeout(deadline);clearTimeout(grace);
+     done=true;
+     if(rehearsal?.observeDecision&&state==="ok"){
+       if(ambiguous||!picked)state="ambiguous";
+       else if(!closed){
+         // Conservar solo la observación completa. No acredita cierre, guardado ni entrega.
+         state=matched&&index>=pcm.length+72000?"classified":"connection";
+         probe?.onStage("no_ack");
+       }
+     }
+     clearInterval(stream);clearTimeout(deadline);clearTimeout(grace);
      try{socket.close()}catch{}
      resolve({state,heard,closed,seconds});
    };
    function close(next:Verdict["state"]){
      if(done||closing)return;
      closing=true;state=next;clearInterval(stream);
-     grace=setTimeout(()=>end(),2500);
+     grace=setTimeout(()=>end(),5000);
      try{socket.send(JSON.stringify({type:"session.close",event_id:"end_lab"}))}catch{end()}
    }
    const deadline=setTimeout(()=>close("timeout"),21000+Math.max(0,pcm.length/48-8000));
    socket.addEventListener("error",()=>{if(!closing)state="connection";end()});
-   socket.addEventListener("close",()=>{if(!closing){probe?.onStage("disconnect");state="provider";}end()});
+   socket.addEventListener("close",e=>{
+     if(done)return;
+     probe?.onStage("ws"+(Number.isInteger(e.code)?e.code:0)+"_"+Math.round((Date.now()-began)/1000)+"s");
+     if(!closing)state="provider";
+     end();
+   });
    socket.addEventListener("message",e=>{
      if(done||typeof e.data!=="string")return;
      try{
@@ -103,10 +122,15 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
          if(rehearsal){
            // Solo consultas de contexto registradas. Nunca invocar al despachador de acciones.
            if(rehearsal.observeDecision){
-             if(picked||!rehearsal.tools.some(t=>t.name===event.item.name)||typeof event.item.arguments!=="string"||event.item.arguments.length>64000){
-               ambiguous=true;return;
+             const previous=seen.get(event.item.call_id);
+             if(previous&&previous.name===event.item.name&&previous.args===event.item.arguments)return;
+             if(previous||picked||!rehearsal.tools.some(t=>t.name===event.item.name)||typeof event.item.arguments!=="string"||event.item.arguments.length>64000){
+               ambiguous=true;probe?.onStage("conflict");close("ambiguous");return;
              }
              const {name,call_id}=event.item;
+             const parsed=JSON.parse(event.item.arguments);
+             if(!parsed||typeof parsed!=="object"||Array.isArray(parsed)){ambiguous=true;close("ambiguous");return;}
+             if(typeof call_id==="string"&&call_id)seen.set(call_id,{name,args:event.item.arguments});
              if(probe&&(name==="get_screen_state"||name==="get_budget_operation_status")){
                if(closing||ambiguous||typeof call_id!=="string"||!call_id||reads.has(name)||reads.size>=2){
                  probe.onStage("repeat");close("ambiguous");return;
@@ -132,11 +156,11 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
          if(event.item.name!=="decidir"||!goal(action))ambiguous=true;
          else heard=action;
        }
-     }catch{probe?.onStage("invalid_event");close("provider")}
+     }catch{probe?.onStage("invalid_event");if(closing)state="provider";else close("provider")}
    });
    try{socket.accept();socket.send(JSON.stringify(startLab(kind)))}catch{state="connection";end()}
  });
- if(rehearsal?.observeDecision&&picked&&result.closed&&result.state==="ok"&&!ambiguous)
+ if(rehearsal?.observeDecision&&picked&&((result.closed&&result.state==="ok")||result.state==="classified")&&!ambiguous)
    rehearsal.observeDecision(picked,decisionArgs,words,initial,final,quiet);
  if(rehearsal)return {state:result.state,picked:result.state==="ok"?picked:undefined,seconds:result.seconds,closed:result.closed};
  if(result.state!=="ok"||!result.heard)return result;
