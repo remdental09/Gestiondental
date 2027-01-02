@@ -421,9 +421,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"voz-periodontal-exclusiva",tipo:"motor",motores:"directo",
     orden:["dictado periodontal","dictado guiado"],ejemplo:"Inicia el dictado periodontal",
-    regla:"Cede la voz a cada motor hablado de SpeakDent hasta que termine. Cerrar la vista ampliada no termina el examen. La opacidad de la encía no es una medición. Protege las ediciones pendientes.",
+    regla:"Cede la voz a cada motor hablado de SpeakDent hasta que termine. Cerrar la vista ampliada no termina el examen. La opacidad 3D de la encía y la pieza 1.6 es solo visual. Protege las ediciones pendientes.",
     codigo:{archivo:"lib/clinical-voice-owner.ts",contiene:"takePeriodontalVoice"},
-    origen:{fecha:"2026-12-31",motivo:"Recorrido 4d635668. Interferencia durante el guiado periodontal y cierres sin verificar."},
+    origen:{fecha:"2026-12-31",motivo:"Recorrido 4d635668. Interferencia durante el guiado periodontal y cierres sin verificar. Extensión del 02-01-2027 a la opacidad pulpar de 1.6 cubierta por tests/molar16.test.mjs."},
     prueba:"tests/niza-perio-voice-owner.test.mjs",estado:"vigente",
   },
   {

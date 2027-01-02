@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { escapeTaken } from "@/lib/android-back";
+import { Molar16Viewer } from "@/components/molar16-viewer";
+import type { Molar16State } from "@/lib/molar16";
 import { X } from "lucide-react";
 import { CariesOverlay } from "@/components/caries-overlay";
 import { ToothTimeline } from "@/components/tooth-timeline";
@@ -54,6 +56,7 @@ export function Tooth3DModal({
   extras = [],
   endoDone = false,
   editor,
+  pilot,
 }: {
   tooth: number;
   status: string;
@@ -79,6 +82,7 @@ export function Tooth3DModal({
   endoDone?: boolean;
   /** Controles para editar la pieza sin cerrar la ventana (los mismos del panel de abajo). */
   editor?: ReactNode;
+  pilot?: Molar16State | null;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -154,7 +158,9 @@ export function Tooth3DModal({
     .map((surface) => {
       const finding = surfaces[surface]!;
       const face = surface === "O" ? bitingFaceName(tooth) : surface === "P" ? innerFaceName(tooth) : surface === "V" ? "Vestibular" : surface === "M" ? "Mesial" : "Distal";
-      const detail = finding.condition === "caries" ? ` · ${cariesDetail(finding)}` : "";
+      const material = pilot && (finding.condition === "restored" || finding.condition === "other_restoration")
+        ? [finding.restorationMaterial, finding.restorationStage === "provisional" ? "provisoria" : finding.restorationStage === "definitive" ? "definitiva" : ""].filter(Boolean).join(" · ") : "";
+      const detail = finding.condition === "caries" ? ` · ${cariesDetail(finding)}` : material ? ` · ${material}` : "";
       return `${face}: ${CONDITION_LABEL[finding.condition]}${detail}`;
     });
   // Foto realista de la pieza (invertida si es superior), con las lesiones de caries registradas; reemplaza al antiguo modelo 3D.
@@ -228,7 +234,10 @@ export function Tooth3DModal({
         <button ref={closeRef} type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-[#594775] bg-white px-3 text-sm font-bold text-[#4b3b62] shadow-sm hover:bg-[#e7f3f1] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30" onClick={onClose} aria-label="Cerrar ventana de la pieza" title="Cerrar ventana de la pieza"><X className="size-5" /><span>Cerrar</span></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
-        {editor}
+        {tooth === 16 && pilot && !periodontalSites && <Molar16Viewer
+          key={JSON.stringify([through, pilot, surfaces])} state={pilot} summary={findings} through={through}
+        />}
+        {tooth === 16 && pilot !== undefined ? <div className={pilot ? "[&_label]:max-w-full [&_select]:max-w-full" : undefined}>{editor}</div> : editor}
         <div className={`grid grid-cols-1 gap-4 ${periodontalHistory !== undefined ? "lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]" : "lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]"}`}>
         <div className="min-w-0">
         {periodontalSites ? <div className="mb-3 grid grid-cols-3 gap-1.5 text-center text-xs sm:gap-2" aria-label="Seis sitios periodontales">
@@ -237,7 +246,7 @@ export function Tooth3DModal({
         {views.length > 1 && !periodontalSites && <div className="mb-2 flex flex-wrap justify-center gap-1.5" role="group" aria-label="Qué situación ver en la imagen" data-testid="tooth-modal-views">
           {views.map(item => <button key={item.key} type="button" aria-pressed={current === item.key} onClick={() => setView({ tooth, key: item.key })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${current === item.key ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dbd2] bg-white text-[#4b3f5e] hover:bg-[#f9f4f0]"}`}>{item.label}</button>)}
         </div>}
-        {photo ? <figure className="relative m-0 mx-auto w-[min(70vw,280px)] overflow-hidden rounded-xl bg-[#14161b]" data-testid="tooth-modal-photo" data-upper={!healthyVideo && photo.upper ? "true" : "false"}>
+        {pilot ? null : photo ? <figure className="relative m-0 mx-auto w-[min(70vw,280px)] overflow-hidden rounded-xl bg-[#14161b]" data-testid="tooth-modal-photo" data-upper={!healthyVideo && photo.upper ? "true" : "false"}>
           {healthyVideo ? <video src={healthyVideo.src} poster={healthyVideo.poster} autoPlay={!reducedMotion} loop muted playsInline preload="auto" controls={reducedMotion} onError={() => setVideoFailed(true)} aria-label={`Video referencial de la pieza ${formatFdi(tooth)} girando 360 grados, sin hallazgos registrados`} data-testid="tooth-modal-video" className="block h-auto w-full" style={{ transform: healthyVideo.transform }} />
             : <><PhotoStack photo={photo} intrinsic eager alt={`Imagen referencial de la pieza ${formatFdi(tooth)}${photo.face === "palatina" ? ", cara palatina o lingual" : ""}`} /><CariesOverlay spots={photo.lesions} labels={false} cover /><FaceLetters tooth={tooth} face={photo.face} /></>}
           {photo.hasPalatal && !healthyVideo && <button type="button" data-testid="tooth-modal-face" onClick={() => setFace(current => current === "palatina" ? "vestibular" : "palatina")} aria-pressed={face === "palatina"} className="absolute right-2 top-2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-[#4b3f5e] shadow hover:bg-white">{face === "palatina" ? "Ver cara vestibular" : `Ver cara ${Math.floor(tooth / 10) <= 2 ? "palatina" : "lingual"}`}</button>}

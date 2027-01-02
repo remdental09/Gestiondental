@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Odontograma · Piloto FDI 1.6 · 2 de enero de 2027
+
+En FDI 1.6 (Chile 3), la miniatura y el visor 360° se calculan con la misma ficha y fecha. Doble clic, doble toque o botón de la hoja móvil. Los ejemplos de Blender son ilustrativos y no escriben en la ficha. Las combinaciones distintas de los ejemplos se marcan por cara, sin simular profundidad ni añadir caras. Ausencias, coronas, implantes, endodoncias y estados con capas no compatibles conservan su presentación anterior. El resto de las piezas y el periodontograma siguen con sus vistas originales.
+
+Niza conserva la apertura por pieza y los controles accesibles del visor. La opacidad pulpar es visual. Brecha de cobertura pendiente en voz y chat para orientar el modelo a un ángulo arbitrario y hacer zoom continuo por gestos. Las vistas por cara, el giro y el zoom por pasos tienen botones. Prueba en `tests/molar16.test.mjs`.
+
 ## Recetas por voz · 2 de enero de 2027
 
 En móvil, la búsqueda para una receta pide identificación clínica al primer intento. El borrador mantiene el nivel de razonamiento clínico al abrir la ficha. Una entrada temprana después de la voz de Niza queda limitada a revisión y nunca confirma una operación. Diagnóstico puede vincular el verbo y el canal de envío en parciales consecutivos solo con un comprobante único de emisión, relectura y acuse de correo.
