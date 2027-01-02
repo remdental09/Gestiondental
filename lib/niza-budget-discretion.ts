@@ -26,6 +26,12 @@ function project(v:unknown):unknown{
       out[key]=value;
       continue;
     }
+    if(key==="message"&&typeof value==="string"&&typeof row.question==="string"&&
+       value.includes("«"+row.question+"»")&&mailQuestion(row,row.question)){
+      // La respuesta directa también cita la pregunta dentro de las instrucciones.
+      out[key]=value.split("«"+row.question+"»").map(privateText).join("«"+row.question+"»");
+      continue;
+    }
     if(/Ids$/.test(key)&&Array.isArray(value)&&value.every(id=>typeof id==="string"||typeof id==="number")){
       out[key]=value;
       continue;

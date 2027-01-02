@@ -28,9 +28,14 @@ test("el filtro de importes conserva solo la pregunta de envío legítima, inclu
   assert.equal(response.mailReview.question,text);
   assert.equal(response.nextQuestion,text);
   assert.equal(filter(review).question,text);
+  const direct=filter({...review,message:review.message+" Total $81000"});
+  assert.ok(direct.message.includes("«"+text+"»"));
+  assert.doesNotMatch(direct.message,/81000/);
   assert.equal(JSON.stringify(response).includes("81000"),false);
   assert.equal(operationPhase(response),"awaiting_confirmation");
   assert.equal(operationPhase({...response,verificationFailed:true}),"failed");
+  for(const flag of ["uncertain","partial","blocked"])
+    assert.notEqual(operationPhase({...response,[flag]:true}),"awaiting_confirmation");
   for(const changed of [{...review,question:text+" $81000"},{...review,confirmationId:"ajena"}]){
     const out=filter({mailReview:changed,nextQuestion:changed.question});
     for(const field of [out.mailReview.question,out.nextQuestion])assert.doesNotMatch(field,/4321|81000/);

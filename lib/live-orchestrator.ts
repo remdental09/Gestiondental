@@ -10,7 +10,8 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false && value.prepared !== true || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
   if (value.saved === true && value.verified === true && value.sent === false && value.mailReview &&
       typeof value.mailReview === "object" && "needsVoiceConfirmation" in value.mailReview &&
-      value.mailReview.needsVoiceConfirmation === true && !value.blocked && value.ok !== false) return "awaiting_confirmation";
+      value.mailReview.needsVoiceConfirmation === true && !value.blocked && !value.partial && !value.uncertain &&
+      value.ok !== false && value.loaded !== false) return "awaiting_confirmation";
   if (value.inProgress === true || typeof value.nextQuestion === "string" || value.askTarget) return "awaiting_input";
   if (value.uncertain === true) return "unknown";
   if (value.blocked === true || value.ok === false || value.loaded === false) return "failed";
