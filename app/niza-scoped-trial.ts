@@ -109,13 +109,13 @@ export async function runTrial(env:LabEnv){
               observeDecision:(name,args,words,initial,final,quiet)=>{decision={name,args,words,initial,final,quiet};}},null,e);
             await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:result.seconds??pcm.length/48000});
             metrics["api"+attempts]=result.state;
-            if(result.closed&&result.state==="ok"&&decision){
+            if(decision&&((result.closed&&result.state==="ok")||result.state==="classified")){
               const draft=record.info.state?.draftId;
               if(draft&&!copy[14].some(row=>row.id===draft))delete record.info.state!.draftId;
-              return decision;
+              return {...decision,provisional:result.state==="classified"};
             }
           }
-        },8);
+        },7);
         if(!report||!await active())return await save("stopped");
         metrics.missing=String(report.missing);
         report.rows.forEach((r,i)=>{
