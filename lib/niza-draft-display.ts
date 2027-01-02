@@ -8,6 +8,7 @@ type DisplayInput = {
   screen?: number;
   active: DraftTarget | null;
   listed: readonly DraftTarget[];
+  choices?: readonly DraftTarget[];
   args: Record<string, unknown>;
   text: string;
   desktopVoice: boolean;
@@ -15,6 +16,13 @@ type DisplayInput = {
   answered: boolean;
   retry: boolean;
 };
+
+function recent(last:ViewContext, context:ViewContext, turns:number) {
+  return context.scope === last.scope && context.pause === last.pause &&
+    context.section === last.section && context.tab === last.tab &&
+    context.turn >= last.turn && context.turn <= last.turn + turns &&
+    context.at >= last.at && context.at - last.at <= 30000;
+}
 
 // Solo existe en el canal que presentó el editor. Un comentario sobre la
 // visibilidad nunca equivale a aceptar una pregunta ni a reanudar una pausa.
@@ -27,10 +35,7 @@ export class RecentDraftView {
   matches(target: DraftTarget | null, context: ViewContext) {
     const last = this.last;
     return !!last && !!target && target.patientId === last.patientId && target.draftId === last.draftId &&
-      context.scope === last.scope && context.pause === last.pause &&
-      context.section === last.section && context.tab === last.tab &&
-      context.turn >= last.turn && context.turn <= last.turn + 1 &&
-      context.at >= last.at && context.at - last.at <= 30000;
+      recent(last,context,1);
   }
 }
 
@@ -41,6 +46,21 @@ type Decision =
 
 const validPatient = (id: unknown): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 const validDraft = (id: unknown): id is string => typeof id === "string" && !!id.trim();
+
+// Tras una consulta ambigua no hay un borrador activo por defecto. Se retienen
+// solo los identificadores que respondió el servidor para esa ficha. Una lectura
+// sin resultados de otra ficha no selecciona ni reemplaza estas alternativas.
+export function draftViewChoices(result:Record<string,unknown>,owner:unknown,at:ViewContext) {
+  if (!validPatient(owner) || !Array.isArray(result.drafts) || result.drafts.length < 2) return;
+  const targets:DraftTarget[]=[];
+  for (const row of result.drafts) {
+    if (!row || row.patientId!==owner || !validDraft(row.draftId) ||
+        !["draft","editing","ready","error"].includes(row.status)) return;
+    targets.push({patientId:owner,draftId:row.draftId});
+  }
+  if(new Set(targets.map(t=>t.draftId)).size!==targets.length)return;
+  return (now:ViewContext)=>recent(at,now,2)?targets:undefined;
+}
 const otherTarget = /\b(?:otro|otra|anterior|siguiente|guardado|pdf|folio|paciente|agenda|receta|documento|pago|historial|evoluciones?)\b/;
 const stopped = /\b(?:no|nunca|jamas|sin|despues|espera\w*|detente|alto|pausa|cancel\w*|olvida\w*|mejor|cuando|si|todavia|luego|tarde|antes|solo|solamente|dejal[oa]|para nada)\b/;
 const otherAction = /\b(?:guard\w*|crea\w*|haz\w*|prepar\w*|agreg\w*|anad\w*|modific\w*|cambi\w*|asign\w*|imprim\w*|descart\w*|elimin\w*|envi\w*|mand\w*|cobr\w*|corrig\w*|cierra\w*|cerrar|cuanto|precio|valor|total|dime|lee\w*|consult\w*|busc\w*|dijo|dice|nuevo|nueva)\b/;
@@ -48,11 +68,16 @@ const otherAction = /\b(?:guard\w*|crea\w*|haz\w*|prepar\w*|agreg\w*|anad\w*|mod
 /** Un único punto de decisión para show_budget_draft. Devuelve exclusivamente
  * la identidad de la vista. Jamás reenvía argumentos de escritura o de clic. */
 export function planDraftView(input: DisplayInput): Decision {
-  const { screen, active, listed, args, text } = input;
+  const { screen, listed, args, text, choices } = input;
   if (Object.keys(args).some(k => k !== "draftId" && k !== "patientId") ||
       args.patientId !== undefined && !validPatient(args.patientId) ||
       args.draftId !== undefined && !validDraft(args.draftId))
     return { kind:"stop", reason:"draft_identity_invalid" };
+  const chosen=choices?.find(row=>row.draftId===args.draftId);
+  if (choices && (!chosen || !requestsDraftEditor(text,true))) return {kind:"stop",reason:"several_drafts"};
+  if (chosen && input.active && (input.active.patientId!==chosen.patientId || input.active.draftId!==chosen.draftId))
+    return {kind:"stop",reason:"editor_changed"};
+  const active=chosen??input.active;
   if (listed.length > 1 && (!active || args.draftId !== active.draftId)) return { kind:"stop", reason:"several_drafts" };
   if (!screen && !active && !listed.length) return { kind:"stop", reason:"draft_identity_invalid" };
   const row = listed.length === 1 ? listed[0] : listed.find(d => d.draftId === args.draftId);

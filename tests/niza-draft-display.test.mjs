@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planDraftView, RecentDraftView } from "../lib/niza-draft-display.ts";
+import { draftViewChoices, planDraftView, RecentDraftView } from "../lib/niza-draft-display.ts";
 import { draftViewRoute } from "../lib/niza-draft-view-route.ts";
 import { resumesWork } from "../lib/live-order-resume.ts";
 import { voiceOutcome } from "../lib/niza-operation-voice.ts";
@@ -73,6 +73,24 @@ test("El aviso solo recupera la misma presentación durante el turno actual o el
   }
   recent.clear();
   assert.ok(!recent.matches(draft,now));
+});
+
+test("La elección de la consulta se limita a las referencias recientes verificadas de una sola ficha",()=>{
+  const start={at:300,scope:3,section:"Inicio",turn:4,pause:0};
+  const rows=[next,draft].map(row=>({...row,status:"draft",title:"Prueba"}));
+  const options=draftViewChoices({drafts:rows},7,start);
+  const choices=options({...start,turn:6});
+  assert.deepEqual(choices,[next,draft]);
+  const input={active:null,screen:undefined,choices,args:{draftId:"A"}};
+  assert.deepEqual(plan("¿Puedes abrirlo?",input),{kind:"show",source:"request",target:draft});
+  for(const extra of [{args:{}},{args:{draftId:"C"}},{screen:8},{active:next},{args:{...draft,patientId:8}}])
+    assert.equal(plan("¿Puedes abrirlo?",{...input,...extra}).kind,"stop");
+  for(const text of ["El borrador","No lo veo aún","Detente","Guarda el primero"])
+    assert.equal(plan(text,{...input,retry:true}).kind,"stop");
+  for(const extra of [{at:30301},{turn:7},{scope:4},{pause:1},{section:"Otra"}])
+    assert.equal(options({...start,...extra}),undefined);
+  for(const second of [rows[0],{...rows[1],patientId:8},{...rows[1],status:"saved"}])
+    assert.equal(draftViewChoices({drafts:[rows[0],second]},7,start),undefined);
 });
 
 test("Diagnóstico distingue rescate de visibilidad verificada",()=>{

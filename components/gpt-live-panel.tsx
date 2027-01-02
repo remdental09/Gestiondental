@@ -158,7 +158,7 @@ import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, 
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, WORDLESS_NOISE_MS, pendingSpeechWindow, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { BudgetMailHandoff, draftViewRoute, nestedBudgetMailCall, nextBudgetMail, openedBudgetForMail } from "@/lib/niza-budget-coordinator";
-import { planDraftView, RecentDraftView, type DraftTarget } from "@/lib/niza-draft-display";
+import { draftViewChoices, planDraftView, RecentDraftView, type DraftTarget } from "@/lib/niza-draft-display";
 import { requestsDraftEditor } from "@/lib/niza-draft-view-route";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
@@ -1978,6 +1978,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       }
       let spokenList:{scope:number;draft:ReturnType<typeof singleListedBudget>}|null=null;
       const draftDisplay=new RecentDraftView();
+      let viewChoices:ReturnType<typeof draftViewChoices>;
       const displayContext=()=>({scope:handoffScope.current,turn:budgetTurnRef.current,
         section:screenRef.current?.section,tab:screenRef.current?.tab,
         pause:stopLedgerRef.current.pauseId,at:performance.now()});
@@ -2388,7 +2389,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           const viewAnchor=rememberedDraft()??(viewRows.length===1?viewRows[0]:null);
           const retryView=draftDisplay.matches(viewAnchor,displayContext());
           const draftRoute=requestedItem?.type==="function_call"&&!recoverBudgetSave&&!recoverNewBudget&&!recoverNamedBudget&&
-            viewRows.length<=1&&
+            viewRows.length<=1&&!viewChoices?.(displayContext())&&
             !transcriptFreshRef.current&&!uiPausedRef.current&&!agendaPath?
             draftViewRoute(requestedItem.name,requestedItem.arguments||"{}",utteranceRef.current,screenRef.current?.patientId,
               viewAnchor?.patientId??null,viewAnchor?.draftId??null,retryView):undefined;
@@ -4490,6 +4491,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     const display=item.name==="show_budget_draft"?planDraftView({
                       args,screen:patientAtCall,active:rememberedDraft()??listedVoice??null,listed:viewRows,text:utteranceRef.current,
+                      choices:viewChoices?.(displayContext()),
                       desktopVoice:desktopView,partial:!budgetTranscriptFinalRef.current,answered:viewAnswered,
                       retry:retryView&&draftDisplay.matches(viewAnchor,displayContext())
                     }):null;
@@ -4747,6 +4749,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           :await presentDraft(target);
                       }else result=await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       result=checkedReceiptData(result,receiptPatient);
+                      if(sameDraftContext()&&turnIsCurrent()&&!activeDialog()){
+                        const choose=item.name==="get_budget_draft"&&result.needsChoice===true&&result.reason==="several_drafts";
+                        if(choose||item.name==="list_budget_drafts"){
+                          const owner=args.patientId??patientAtCall;
+                          viewChoices=patientAtCall==null||patientAtCall===owner?draftViewChoices(result,owner,displayContext()):undefined;
+                          if(choose&&budgetDraftPatientRef.current===owner){
+                            budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
+                          }
+                          draftDisplay.clear();
+                        }else if(result.ok===true||result.saved===true||result.discarded===true)viewChoices=undefined;
+                      }
                       if(item.name==="list_budget_drafts"&&current()&&turnIsCurrent()&&originScope===handoffScope.current){
                         // Una lista vacía o ambigua también invalida el borrador anterior.
                         budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
@@ -4773,6 +4786,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                          (patientAtCall==null||patientAtCall===result.patientId)&&(args.patientId==null||args.patientId===result.patientId)){
                         budgetDraftPatientRef.current=result.patientId;
                         budgetDraftIdRef.current=result.draftId;
+                        viewChoices=undefined;
                       }
                       if(current()&&turnIsCurrent()&&originScope===handoffScope.current)
                         budgetHistory.current=item.name==="list_budget_drafts"||item.name==="discard_budget_draft"?[]:rememberBudget(budgetHistory.current,result,originScope);
