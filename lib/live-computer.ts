@@ -3,7 +3,7 @@ import { domTargetChanged, observeDomRescue } from "./live-dom-rescue.ts";
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
-import { watchWindow } from "./niza-window-proof.ts";
+import { editorInFront, listedDraftButton, verifyListedDraft, watchWindow } from "./niza-window-proof.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
@@ -623,14 +623,14 @@ function innermostWith(el: HTMLElement, query: string): HTMLElement | null {
   return normalizeLabel(Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent ?? "").join(" ")).includes(query) ? el : null;
 }
 
-function findShown(text: string): HTMLElement | null {
+function findShown(text: string, editor?: HTMLElement): HTMLElement | null {
   const query = normalizeLabel(text.slice(0, 160));
   if (!query) return null;
   // Los avisos («Guardado») pueden vivir fuera de la ventana abierta.
-  const notices = Array.from(document.querySelectorAll<HTMLElement>('[role="status"], [role="alert"]')).filter(el => visible(el) && !own(el));
-  for (const root of [...scopes(), ...notices]) { const el = innermostWith(root, query); if (el) return el; }
+  const notices = editor ? [] : Array.from(document.querySelectorAll<HTMLElement>('[role="status"], [role="alert"]')).filter(el => visible(el) && !own(el));
+  for (const root of editor ? [editor] : [...scopes(), ...notices]) { const el = innermostWith(root, query); if (el) return el; }
   // Nombres sin texto propio (un ícono) y valores escritos en una caja.
-  return snapshot({ all: true, maxLines: 600, maxChars: 60_000 }).elements.find(el => normalizeLabel(elementLabel(el) + " " + (valueOf(el) ?? "")).includes(query)) ?? null;
+  return snapshot({ all: true, maxLines: 600, maxChars: 60_000 }).elements.find(el => (!editor || editor.contains(el)) && normalizeLabel(elementLabel(el) + " " + (valueOf(el) ?? "")).includes(query)) ?? null;
 }
 
 /** Qué hay encima del centro del elemento; null si nada lo tapa. */
@@ -642,9 +642,9 @@ function coveredBy(el: Element): Element | null {
 }
 
 /** Espera a que lo esperado aparezca, lo lleva a la vista y comprueba que nada lo tape. */
-async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?: boolean; uiIssue?: UiIssue; note: string }> {
+async function verifyShown(text: string, editor?: HTMLElement): Promise<{ verified: boolean; onScreen?: boolean; uiIssue?: UiIssue; note: string }> {
   const interrupted=trackUiInterrupt();
-  const el=await waitForUiMatch(()=>findShown(text),EXPECT_MS);
+  const el=await waitForUiMatch(()=>findShown(text,editor),EXPECT_MS);
   if(interrupted())return {verified:false,note:" Se interrumpió la comprobación."};
   if (!el) return { verified: false, note: ` No se ve «${clean(text, 80)}»: no afirmes que resultó; revisa view.` };
   const dialog = activeDialog();
@@ -681,6 +681,10 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   const el = found.element;
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
+  const listed=args.hover?undefined:listedDraftButton(el);
+  const draftExpected=/^(?:el )?borrador de(?:l)? presupuesto$/.test(normalizeLabel(expected(args)));
+  if(!args.hover&&draftExpected&&!listed)return {done:false,pressed:false,verified:false,
+    message:"No se identificó el botón del borrador. Usa show_budget_draft con su identificador."};
   if (blocked) return clickBlock(el,blocked);
   if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
   const outside = args.hover ? null : openOutside(el);
@@ -689,7 +693,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
     if (!await showAct(el, "click")) return { done: false, pressed: false, uiIssue:"human_stop", message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
-    if (!el.isConnected || !visible(el) || domTargetChanged(args.ref,el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
+    if (!el.isConnected || !visible(el) || listedDraftButton(el)!==listed || domTargetChanged(args.ref,el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
     const front=activeDialog();
     if(front&&!front.contains(el)&&!openPanel()?.contains(el))return {done:false,pressed:false,uiIssue:"ui_covered",message:"Otra ventana cubre el control. Revisa la ventana activa."};
     if(guardedClose(el,elementLabel(el)))return useWindowClose;
@@ -719,6 +723,24 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     if (warning && !warning.accepted) { before.watch.stop(); return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?")); }
   }
   // La comprobación va antes de leer la pantalla: lo que tardó en llegar (o el desplazamiento) queda en la vista que recibe Niza.
+  if(listed&&!tabs.blocked){
+    before.watch.stop();
+    if(interrupted())return stopped(true);
+    const proof=await verifyListedDraft(listed);
+    if(interrupted())return stopped(true);
+    if(!proof.verified||!expected(args)||draftExpected)return proof;
+    // Un título compartido por varios borradores solo vale dentro del editor solicitado.
+    const editor=activeDialog();
+    const key=editor?.dataset.nizaBudgetEditor;
+    if(editor&&key&&editor.dataset.nizaBudgetBoundId===listed){
+      const text=await verifyShown(expected(args),editor);
+      if(interrupted())return stopped(true);
+      if(text.verified&&text.onScreen&&editor.isConnected&&editor.dataset.nizaBudgetBoundId===listed&&
+        editor.dataset.nizaBudgetEditor===key&&editorInFront(key))return {...proof,message:proof.message+text.note};
+    }
+    return {...proof,done:false,verified:false,visualVerified:false,onScreen:false,
+      message:"No comprobé el contenido solicitado en ese borrador. Revisa la vista sin repetir el clic."};
+  }
   let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
   if (expected(args) || detailFdi) {
     await before.watch.quiet();

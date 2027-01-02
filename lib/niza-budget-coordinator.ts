@@ -1,36 +1,45 @@
-import {budgetReceipt} from "./niza-receipts.ts";
-import {isBudgetDisplayRequest,isBudgetSaveRequest} from "./niza-budget-presentation.ts";
+import {digest,mailPath} from "./niza-task.ts";
+import {budgetReceipt,contradictory} from "./niza-receipts.ts";
+import {budgetSaveOrder,isBudgetSaveRequest} from "./niza-budget-presentation.ts";
 import {isBudgetEmailRequest} from "./live-budget-delivery.ts";
 
 type Data=Record<string,unknown>;
 const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 
-// Redirigir solo la visualización de un único borrador, sin trasladar referencias de pantalla.
-export function draftViewRoute(name:string,raw:string,text:string,patient:unknown,owner:number|null,id:string|null){
-  if(!["list_budget_drafts","list_patient_budgets","open_budget_draft","resume_budget_draft","look_at_screen","list_buttons","find_ui_element","get_screen_state"].includes(name)||
-    !owner||!id||patient!=null&&patient!==owner||!isBudgetDisplayRequest(text,true))return;
-  const order=fold(text);
-  if(!/^(?:niza )?(?:por favor )?(?:vuelve a mostrarme|vuelve a mostrar|muestra(?:me|melo|lo)?|ensena(?:me|melo|lo)?|abre(?:me|lo)?|quiero ver)(?: de nuevo| otra vez)?(?: (?:el |este |mi )?(?:borrador|presupuesto|cotizacion)(?: actual| en curso)?)?(?: en pantalla)?(?: de nuevo| otra vez)?(?: por favor)?$/.test(order))return;
-  try{
-    const args=JSON.parse(raw||"{}");
-    if(!args||typeof args!=="object"||Array.isArray(args)||args.patientId!=null&&args.patientId!==owner||
-       args.draftId!=null&&args.draftId!==id||Object.keys(args).some(k=>!["draftId","patientId","query","limit","offset"].includes(k))||
-       args.offset||args.query&&!/^(?:el )?(?:borrador|presupuesto|cotizacion)(?: actual)?$/.test(fold(String(args.query))))return;
-    return {name:"show_budget_draft",arguments:JSON.stringify({patientId:owner,draftId:id})};
-  }catch{return;}
-}
+export {draftViewRoute} from "./niza-draft-view-route.ts";
 
 const combinedOrder=(order:string)=>isBudgetSaveRequest(order)&&isBudgetEmailRequest(order,true)&&
-  /^(?:niza )?(?:por favor )?(?:guarda(?:lo|la)?|guardar)(?: (?:el |este |la |esta )?(?:presupuesto|borrador|cotizacion))? y (?:envia|manda)(?:r|lo|la|le|selo|sela|rlo|rla)?(?: (?:el |este )?presupuesto)?(?: (?:por |al |a su )?(?:correo(?: electronico)?|mail|email|e mail))?(?: (?:al|del) paciente)?(?: por favor)?$/.test(fold(order));
+  /^(?:niza )?(?:por favor )?(?:guarda(?:lo|la)?|guardar)(?: (?:el |este |la |esta )?(?:presupuesto|borrador|cotizacion))? y (?:envia|manda)(?:r|lo|la|le|selo|sela|rlo|rla)?(?: (?:el |este )?presupuesto)?(?: (?:por |al |a su )?(?:correo(?: electronico)?|mail|email|e mail))?(?: (?:al|del) paciente)?(?: por favor)?$/.test(fold(budgetSaveOrder(order)));
 
 // Preparar una sola revisión por guardado. La autorización de envío sigue en send_budget_email.
 export function nextBudgetMail(order:string,receipt:Data,patient:unknown){
-  if(receipt.saved!==true||receipt.verified!==true||
+  if(contradictory(receipt)||receipt.saved!==true||receipt.verified!==true||
     receipt.uncertain||receipt.partial||receipt.sent||receipt.needsVoiceConfirmation||receipt.patientId!==patient||
     typeof patient!=="number"||!Number.isSafeInteger(patient)||patient<=0||
     typeof receipt.budgetId!=="number"||!Number.isSafeInteger(receipt.budgetId)||receipt.budgetId<=0)return;
   if(!combinedOrder(order))return;
   return {patientId:patient,budgetId:receipt.budgetId};
+}
+
+// Una misma llamada Live puede guardar y luego preparar. D1 reserva una acción por clave.
+// Solo la preparación anidada obtiene otra clave estable. El envío conserva su propia llamada.
+export function nestedBudgetMailCall(name:string,call:string,url:RequestInfo|URL,init?:RequestInit){
+  if((name!=="save_budget_draft"&&name!=="make_budget")||url!==mailPath||init?.method!=="POST"||
+     typeof init.body!=="string"||!/^[a-zA-Z0-9_-]{1,160}$/.test(call))return;
+  try{
+    const data=JSON.parse(init.body);
+    if(data?.op==="prepare"&&!data.confirmation&&!data.resolveReceipt)
+      return digest(call).then(hash=>"mail_prepare_"+hash);
+  }catch{/* El servidor conservará los controles del pedido original. */}
+}
+
+// Al mostrar el PDF, la aplicación puede navegar de la agenda a la ficha solicitada.
+// Solo la vista exacta, verificada y sin navegaciones intermedias admite preparar su correo.
+export function openedBudgetForMail(opened:Data,visible:{patientId:number;budgetId:number}|null,
+  patientId:number,budgetId:number,patientBefore:unknown,patientNow:unknown,scopeBefore:number,scopeNow:number){
+  return opened.navigationStarted===true&&opened.opened===true&&opened.patientId===patientId&&opened.budgetId===budgetId&&
+    visible?.patientId===patientId&&visible.budgetId===budgetId&&patientNow===patientId&&
+    scopeNow===scopeBefore+(patientBefore===patientNow?0:1);
 }
 
 type Context={scope:number;pause:number;turn:number;patient?:number|null};

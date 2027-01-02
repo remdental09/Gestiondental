@@ -277,7 +277,8 @@ export class ReviewReply {
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(declaresAnswer(this.name)){this.heard.set(turn,text);if(this.granted)return;}
     // El final del mismo turno puede cambiar el sentido del parcial.
-    if(turn===this.yesTurn&&this.affirmed&&(!this.granted||this.name==="send_budget_email")&&!this.affirms(text)){
+    if(turn===this.yesTurn&&this.affirmed&&(!this.granted||this.name==="send_budget_email")&&
+       (!this.affirms(text)||this.name==="send_budget_email"&&/[¿?]/.test(text))){
       this.affirmed=false;
       if(this.granted){this.withdrawn=true;return;}
     }
@@ -346,6 +347,10 @@ export class ReviewReply {
   accepted(id:string){return this.heardWords&&!this.problem(id);}
   /** Se oyó un «sí» claro a esta pregunta, con palabras y después de hacerla. */
   agreed(id:string|undefined){return this.heardWords&&this.affirmed&&!this.problem(id);}
+  /** Una cortesía en un turno válido no rescata un asentimiento anterior a la pregunta. */
+  budgetMailAt(id:string,turn:number){
+    return this.name==="send_budget_email"&&this.yesTurn===turn&&this.agreed(id);
+  }
   /** Contestó con palabras una pregunta que pide un texto, sin negarse. */
   dictated(id:string){return this.awaits(id)&&this.heardWords&&!declinesClinicalWrite(this.last);}
   /** La pregunta vigente guarda en la ficha: basta una respuesta que no niegue ni corrija. */

@@ -557,12 +557,15 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           recovery.frame(pcm,voice&&!outputOnly,isolated,knownOutput);
           try{
             // La señal simultánea nunca se reinyecta a recuperación ni autoriza acciones.
-            let simultaneous=false;
+            let echoOnly=false;
             if(reviewEcho&&channels&&knownOutput&&!isolated){
-              const echoOnly=reviewEcho.sample(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.inputBuffer.sampleRate);
-              simultaneous=voice&&!outputOnly&&!echoOnly;
+              echoOnly=reviewEcho.sample(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.inputBuffer.sampleRate);
             }else reviewEcho?.clear();
-            review?.frame(pcm,voice,isolated,simultaneous);
+            // El eco previamente identificado no debe marcar como cortada
+            // la grabación que ya terminó en silencio. El bloque sigue sin
+            // aislarse, nunca entra al WAV ni cambia la validación de un sí.
+            const localVoice=voice&&!outputOnly&&!echoOnly;
+            review?.frame(pcm,localVoice,isolated,localVoice&&!isolated&&!!reviewEcho&&!!channels&&knownOutput);
           }catch{/* Solo observación. */}
         };
       }catch{disconnect();}

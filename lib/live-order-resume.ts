@@ -47,6 +47,8 @@ function directRequest(s:string){
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
 export function resumesWork(text: string): boolean {
   const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
+  // Una petición completa de ver el borrador puede terminar con «que no lo veo».
+  if (directDraftView(text)) return true;
   if (!s || isStopUiOrder(text) || retractsOrder(text) || declinesClinicalWrite(text) ||
       /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca|quizas|tal vez|mas tarde|mejor espera|si|cuando|en caso de|por ahora no)\b/.test(s.replace(/\b(?:sala|lista) de espera\b/g,""))) return false;
   // Una petición breve puede referirse a la ficha que se acaba de identificar.

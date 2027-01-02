@@ -36,8 +36,14 @@ export function isBudgetPrintRequest(text: string): boolean {
   return !/\b(no|nunca|como|espera|todavia|cuando|despues)\b/.test(t) && /\b(?:imprime(?:lo|la|me|melo|mela)?|imprimir(?:lo|la)?|imprima(?:lo|la)?|impresion)\b/.test(t);
 }
 
+/** Solo apartar asentimientos delante de un imperativo, conservando negaciones y condicionales. */
+export function budgetSaveOrder(text:string):string {
+  return text.normalize("NFC").replace(/^\s*(?:(?:niza|por favor|ok|ya|dale|bueno|exacto|ah[ií] sí|bien|perfecto|correcto|sí)[,;.! \t\r\n]+)+(?=gu[aá]rda(?:lo|la)?\b)/iu,"");
+}
+
 /** La orden expresada en el turno vigente autoriza el guardado, no la elección de herramienta del modelo. */
 const saveWords = (text: string) => {
+  text=budgetSaveOrder(text);
   const t=normalize(text).replace(/\bpor favor\b/g, " ").replace(/ +/g, " ").trim().replace(/^(?:(?:niza|ya|ok|dale|bueno) )+/, "");
   // Un «si guarda…» condicional no se vuelve un «sí, guarda…» al quitar acentos y puntuación.
   const affirmative=/^\s*(?:(?:niza|por favor|ya|ok|dale|bueno)[,\s]+)*(?:sí(?=[\s,;.!])|si\s*[,;.!])/iu.test(text);

@@ -21,11 +21,14 @@ export function terminalLiveEvent(raw:unknown,sessionId:string):LiveTerminal|nul
 export async function closeLiveSideband(id:string,key:string,fetcher:typeof fetch=fetch,timeoutMs=LIVE_SIDEBAND_CLOSE_MS):Promise<LiveTerminal|null>{
  if(!id||!key)return null;
  let response:Response;
+ // Tras el upgrade solo el plazo de espera del evento terminal puede
+ // finalizar el canal. Un enlace lento no consume la ventana del acuse.
+ const opening=new AbortController(),timerOpen=setTimeout(()=>opening.abort(),timeoutMs);
  try{
   response=await fetcher("https://api.openai.com/v1/live/sessions/"+encodeURIComponent(id)+"/attach",{
-   headers:{Authorization:"Bearer "+key,Upgrade:"websocket"},signal:AbortSignal.timeout(timeoutMs)
+   headers:{Authorization:"Bearer "+key,Upgrade:"websocket"},signal:opening.signal
   });
- }catch{return null;}
+ }catch{return null;}finally{clearTimeout(timerOpen)}
  const socket=(response as unknown as {webSocket?:SidebandSocket}).webSocket;
  if(response.status!==101||!socket)return null;
  return new Promise(resolve=>{

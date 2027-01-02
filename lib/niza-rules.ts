@@ -1702,6 +1702,34 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-30", motivo: "En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante." },
     prueba: "tests/niza-control-unico.test.mjs", estado: "vigente",
   },
+  {
+    id:"presupuesto-orden-encadenada",tipo:"motor",motores:"presupuestos",
+    orden:["guardalo","envialo"],ejemplo:"Guárdalo y envíalo",
+    regla:"Si pide guardar y enviar, conserva ambas instrucciones. Prepara el correo una sola vez con el folio del guardado verificado.",
+    origen:{fecha:"2027-01-01",motivo:"El asentimiento previo a una orden doble podía interrumpir la preparación del correo."},
+    prueba:"tests/niza-budget-mail-turns.test.mjs",estado:"vigente",
+  },
+  {
+    id:"presupuesto-turno-de-envio",tipo:"confirmacion",motores:"presupuestos",
+    orden:["correo","envia"],ejemplo:"Envía por correo",
+    regla:"Usa una respuesta posterior a la pregunta del mismo envío. Conserva el permiso pendiente en reintentos idénticos y comprueba ficha, documento y destino antes de enviarlo.",
+    origen:{fecha:"2027-01-01",motivo:"La preparación y el envío podían perder la referencia a una misma pregunta o repetirla."},
+    prueba:"tests/niza-budget-mail-turns.test.mjs",estado:"vigente",
+  },
+  {
+    id:"presupuesto-borrador-visible",tipo:"vista",motores:"presupuestos",
+    orden:["muestramelo","borrador"],ejemplo:"Muéstramelo que no lo veo",
+    regla:"Si pide ver el borrador actual, usa show_budget_draft con su identificador. Verifica que se vea el editor correcto antes de anunciarlo.",
+    origen:{fecha:"2027-01-01",motivo:"La búsqueda por texto podía confundir el control de apertura con el editor solicitado."},
+    prueba:"tests/niza-visible-budget.test.mjs",estado:"vigente",
+  },
+  {
+    id:"voz-eco-y-cierre",tipo:"comportamiento",motores:"presupuestos",
+    orden:["repite","escucha"],ejemplo:"Escucha mi respuesta",
+    regla:"No uses tu propia voz como respuesta del profesional ni interpretes el cierre de la sesión como autorización.",
+    origen:{fecha:"2027-01-01",motivo:"El eco y la repetición de llamadas podían mezclar registros del mismo turno."},
+    prueba:"tests/niza-cierre-y-eco.test.mjs",estado:"vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

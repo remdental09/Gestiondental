@@ -1,5 +1,5 @@
 // Solo se observan controles en el documento actual. No se capturan imágenes ni valores de campos.
-import {trackUiInterrupt} from "./live-ui-wait.ts";
+import {trackUiInterrupt,waitForUiMatch} from "./live-ui-wait.ts";
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 
 function painted(node:HTMLElement){
@@ -15,7 +15,8 @@ export function editorInFront(key:string,doc:Document=document){
   const node=Array.from(doc.querySelectorAll<HTMLElement>("[data-niza-budget-editor]"))
     .find(el=>el.dataset.nizaBudgetEditor===key&&el.dataset.state!=="closed"&&painted(el));
   const win=doc.defaultView;
-  if(!node||!win||getComputedStyle(node).opacity==="0"||node.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
+  if(!node||!win||doc.hidden||node.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
+  for(let p:HTMLElement|null=node;p;p=p.parentElement)if(getComputedStyle(p).opacity==="0")return false;
   const box=node.getBoundingClientRect();
   const left=Math.max(box.left,0),right=Math.min(box.right,win.innerWidth);
   const top=Math.max(box.top,0),bottom=Math.min(box.bottom,win.innerHeight);
@@ -41,6 +42,25 @@ export async function verifyEditor(key:string,current:()=>boolean,timeout=2400){
     });
   }
   return false;
+}
+
+// Un «Abrir» de la lista ya identifica su destino. No inferirlo del título
+// del diálogo, que varía entre creación y edición y puede repetirse en otro control.
+export function listedDraftButton(el:HTMLElement){
+  if(el.textContent?.trim()!=="Abrir"||!el.closest("[data-niza-budget-draft-list]"))return;
+  return el.closest<HTMLElement>("[data-niza-budget-draft-id]")?.dataset.nizaBudgetDraftId;
+}
+export async function verifyListedDraft(id:string,timeout=4000){
+  const interrupted=trackUiInterrupt();
+  const find=()=>Array.from(document.querySelectorAll<HTMLElement>("[data-niza-budget-editor]"))
+    .find(el=>el.dataset.nizaBudgetBoundId===id&&el.dataset.state!=="closed")??null;
+  const node=await waitForUiMatch(find,timeout);
+  const key=node?.dataset.nizaBudgetEditor;
+  const current=()=>!interrupted()&&!!node&&node.isConnected&&node.dataset.nizaBudgetBoundId===id&&
+    node.dataset.nizaBudgetEditor===key&&node.dataset.state!=="closed";
+  const verified=!!key&&await verifyEditor(key,current,Math.min(timeout,1200))&&current();
+  return {done:verified,pressed:true,verified,visualVerified:verified,onScreen:verified,
+    message:verified?"Borrador solicitado visible en el editor.":"No se comprobó el borrador en pantalla. No repitas el clic. Revisa la ficha y usa show_budget_draft."};
 }
 
 // El atributo data-state cambia al INICIO de la animación. Esperar al desmontaje o al ocultamiento

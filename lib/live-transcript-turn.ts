@@ -288,6 +288,11 @@ export class LiveInputTurns {
         remember(this.retired,this.item);
         this.item="";
       }
+      // Un final nativo puede ser el primer y único evento del turno. Al hacer la siguiente
+      // pregunta, un «sí» anterior a ese final también debe quedar fuera de ventana.
+      if(done&&typeof m.end_ms==="number"&&Number.isFinite(m.end_ms)&&
+         typeof m.start_ms==="number"&&m.start_ms>=0&&m.start_ms<m.end_ms)
+        this.timelineEnd=Math.max(this.timelineEnd,m.end_ms);
       this.inputEnd=!done&&typeof m.end_ms==="number"&&Number.isFinite(m.end_ms)&&
         typeof m.start_ms==="number"&&m.start_ms>=0&&m.start_ms<m.end_ms?m.end_ms:undefined;
       if(!continued)this.outputStart=undefined;

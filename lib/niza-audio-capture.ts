@@ -170,7 +170,8 @@ export class IncidentCapture{
   // Nunca se asigna una llamada al último micrófono por proximidad.
   private early=new Map<number,Operation[]>();
   // Índice de acuses sin PCM ni transcripciones, independiente del caché de audio.
-  private deliveries=new Map<number,{id:string;at:number;ok:Promise<boolean>;revoked:boolean}>();
+  private deliveries=new Map<number,{id:string;at:number;ok:Promise<boolean>;revoked:boolean;
+    blockedMailFlow?:string}>();
   private linked?:(event:Operation,recordingId:string)=>void;
   private latest=0;
   private nextSweep=0;
@@ -611,7 +612,12 @@ export class IncidentCapture{
     }
     clearTimeout(this.alarms.get(e.id)?.timer);this.alarms.delete(e.id);
     const saved=this.deliveries.get(turn);
-    if(saved&&saved.at+retentionMs>=Date.now()&&e.tool==="intent_review"&&libraryEvent(e)){
+    // Reintentar el envío con el mismo turno bloqueado no crea otra voz.
+    // Mantener la acción en el diagnóstico y vincularla al audio confirmado.
+    // Otra sesión, un resultado distinto o una respuesta nueva quedan aparte.
+    const sameBlockedMail=this.linked&&e.tool==="send_budget_email"&&e.result==="blocked"&&
+      e.signal==="review_turn_same"&&saved?.blockedMailFlow===e.flow;
+    if(saved&&saved.at+retentionMs>=Date.now()&&(e.tool==="intent_review"||sameBlockedMail)&&libraryEvent(e)){
       if(e.id===saved.id)return;
       // El resultado de intención puede llegar al cerrar la sesión. Ya existe
       // un archivo para este turno. Esperar su acuse real, sin subir otra copia.
@@ -707,7 +713,8 @@ export class IncidentCapture{
     const ok=this.send(receipt,body,signal,related.map(call=>this.receipts.get(call)??call)).catch(()=>false);
     if(this.library){
       u.audio.ended||=Date.now();
-      this.deliveries.set(turn,{id:e.id,at:Date.now(),ok,revoked:false});
+      const blockedMailFlow=e.tool==="send_budget_email"&&e.result==="blocked"&&e.signal==="review_turn_same"?e.flow:undefined;
+      this.deliveries.set(turn,{id:e.id,at:Date.now(),ok,revoked:false,blockedMailFlow});
       if(this.deliveries.size>maxPending)this.deliveries.delete(this.deliveries.keys().next().value!);
     }
     void ok.then(saved=>{if(!this.cancel.signal.aborted)this.notice(saved?"saved":"missing");});
