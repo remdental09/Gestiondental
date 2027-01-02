@@ -271,7 +271,7 @@ export class Measure {
       if(typeof status==="number"&&status>=400&&status<600)this.step("http",status>=500?"http_5xx":"http_4xx");
       const view=v.domView??v.state?.domView;
       if(Array.isArray(view?.controls) && view.controls.length)this.step("dom_view","ok");
-      if(Array.isArray(v.domRescue?.controls) && v.domRescue.controls.length) this.step("dom_rescue","ok");
+      if(Array.isArray(v.domRescue?.controls) && v.domRescue.controls.length) this.step("dom_rescue",v.domRescue.recoveredRef&&!v.uiIssue?"ok":"blocked");
       const finding=uiDiagnosis(tool,v,(stage,code)=>this.step(stage,code));
       if(finding){
         this.publish(finding.result,finding.signal);

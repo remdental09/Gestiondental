@@ -33,7 +33,12 @@ export async function verifyEditor(key:string,current:()=>boolean,timeout=2400){
     if(visible&&seen)return true;
     if(Date.now()>=end)return false;
     seen=visible;
-    await pause(60);
+    // Esperar el render real y conservar el límite con la pestaña en segundo plano.
+    if(typeof requestAnimationFrame!=="function")await pause(60);
+    else await new Promise<void>(resolve=>{
+      const frame=requestAnimationFrame(()=>{clearTimeout(timer);resolve()});
+      const timer=setTimeout(()=>{cancelAnimationFrame(frame);resolve()},60);
+    });
   }
   return false;
 }

@@ -20,7 +20,7 @@ class ContextChanged extends Error {}
 class Unavailable extends Error {}
 
 // Los resultados solo viven durante esta llamada. La cola del panel conserva el orden entre órdenes.
-export async function runPatientSequence(args:Data,current:()=>boolean,read:LiveRead){
+export async function runPatientSequence(args:Data,current:()=>boolean,read:LiveRead,parallel=false){
   const {patientId,steps:requested}=args;
   if(!id(patientId)||!Array.isArray(requested)||!requested.length||requested.length>3||!requested.every(step)){
     return {done:false,error:"Identifica una ficha y solicita solo consultas admitidas."};
@@ -72,7 +72,20 @@ export async function runPatientSequence(args:Data,current:()=>boolean,read:Live
     return {items,more:list.nextOffset!=null};
   };
   try{
-    for(const kind of plan){
+    // Solo el servidor anticipa lecturas independientes de la orden validada.
+    // El detalle de la evolución sigue dependiendo de la lista de esta ficha.
+    if(parallel){
+      const values=await Promise.all(plan.map(async kind=>{
+        try{return await load(kind)}
+        catch(error){if(error instanceof ContextChanged)throw error;return undefined}
+      }));
+      check();
+      plan.forEach((kind,i)=>{
+        const value=values[i];
+        if(value){results[kind]=value;completed.push(kind)}
+        else pending.push(kind);
+      });
+    }else for(const kind of plan){
       check();
       try{results[kind]=await load(kind);completed.push(kind)}
       catch(error){

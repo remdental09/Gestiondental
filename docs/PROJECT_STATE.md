@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Velocidad web de Niza · 1 de enero de 2027
+
+Las consultas agrupadas anticipan únicamente lecturas solicitadas de una misma ficha. Las secuencias comprueban cada destino y los rescates no repiten escrituras. Ver docs/NIZA-VELOCIDAD-WEB.md para mediciones de laboratorio y límites de la comparación.
+
 ## Consentimiento de Niza y revisión vigente · 1 de enero de 2027
 
 El recorrido 2e84f8cd mostró dos problemas. El filtro descartaba «Autorizo» y una respuesta válida podía acabar en otra pregunta. Voz, chat y recuperación usan el mismo criterio para la frase completa. Mostrar en pantalla, dudar, rectificar o negar no autoriza. La aprobación vale para una sola revisión en el contexto que la originó. Una corrección de datos requiere la nueva propuesta. Si el gestor repite la preparación equivalente se conserva la revisión, incluido el caso de transcripción tardía. Siguen vigentes los controles de permisos, caducidad, ficha, comprobante y relectura.

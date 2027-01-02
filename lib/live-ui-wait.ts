@@ -47,7 +47,7 @@ export function waitForUiMatch<T>(read:()=>T|null, timeout:number):Promise<T|nul
         if(!finished&&queued===undefined)queued=setTimeout(()=>{queued=undefined;check();},24);
       });
       observer.observe(doc.documentElement,{childList:true,subtree:true,characterData:true,
-        attributes:true,attributeFilter:["hidden","aria-hidden","aria-label","open","value","data-state","data-live-tooth-detail"]});
+        attributes:true,attributeFilter:["hidden","aria-hidden","aria-label","open","value","data-state","data-live-tooth-detail","aria-selected","aria-current","aria-expanded","inert"]});
     }
     check();
   });

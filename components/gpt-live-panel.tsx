@@ -4025,7 +4025,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 } else if (item.name==="track_patient_tasks"){
                   output=JSON.stringify(patientTasks.control(callArgs,screenRef.current?.patientId));
                 } else if (item.name==="consult_patient_sequence"){
-                  output=JSON.stringify(await runPatientSequence(callArgs,()=>quietPatient?currentHome():samePatient(),async(name,args)=>{
+                  const validRead=()=>turnIsCurrent()&&uninterrupted()&&originScope===handoffScope.current&&
+                    (quietPatient?currentHome():samePatient());
+                  if(Array.isArray(callArgs.steps)&&callArgs.steps.length>1){
+                    const blocked={done:false,blocked:true,error:"La consulta no se pudo verificar."};
+                    const response=validRead()?await trace.run("http",()=>commandFetch("/api/live/action",{
+                      method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+                      body:JSON.stringify({name:item.name,args:{patientId:callArgs.patientId,steps:callArgs.steps}}),
+                      signal:AbortSignal.timeout(12000)
+                    }),r=>traceHttp(r.status)):null;
+                    const batch=response?.ok?await response.json() as Record<string,unknown>|null:null;
+                    output=JSON.stringify(validRead()&&batch&&typeof callArgs.patientId==="number"&&batch.patientId===callArgs.patientId?batch:blocked);
+                  }else output=JSON.stringify(await runPatientSequence(callArgs,validRead,async(name,args)=>{
                     const response=await trace.run("http",()=>commandFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                       body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)

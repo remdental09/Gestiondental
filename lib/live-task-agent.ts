@@ -277,7 +277,8 @@ async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved:
       return ask(`Falta «${row.en}»${row.contexto ? " en «" + row.contexto + "»" : ""}${layerName() ? " en «" + layerName() + "»" : ""}. ¿Lo hago?`);
     context.progress?.(index + 1, rows.length, row.accion.replace("_"," ") + " · " + row.en);
     if (context.quiet) {
-      await wait(520);
+      // Dejar pintar el progreso sin pagar una pausa fija por cada lectura.
+      await settleScreen({minMs:32,quietMs:32,maxMs:520});
       if (!active()) return interrupted();
     }
     let result: ComputerResult;
