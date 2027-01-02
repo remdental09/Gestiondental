@@ -1,26 +1,57 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { getDb } from "@/db";
 import type { SpaceRoleName } from "@/app/chatgpt-auth";
 import {
-  appointments, budgets, evolutionDiagnoses, evolutions, patients, payments, paymentScheduleAllocations,
+  appointments, budgets, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations,
   paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses,
 } from "@/db/schema";
 
 type LegacyTable = "payments" | "evolution_diagnoses" | "payment_schedules" | "payment_schedule_installments"
   | "payment_schedule_allocations" | "payment_allocations" | "evolution_pieces" | "patient_intake_links" | "google_calendar_connections";
 
-/** Drizzle encadena la causa de D1. Solo una tabla aditiva ausente equivale a una colección vacía. */
+/** Drizzle encadena la causa de D1. No buscar nombres de columnas en consultas o parámetros. */
+function missingSchemaItem(cause: unknown, pattern: RegExp) {
+  let error = cause;
+  for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
+    const match = pattern.exec(error.message.trim());
+    if (match) return match[1].toLowerCase();
+    error = error.cause;
+  }
+}
+
 export function onMissingTable<T>(fallback: T, ...tables: LegacyTable[]) {
   return (cause: unknown): T => {
-    let error = cause;
-    for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
-      const missing = /^(?:D1_ERROR:\s*)?no such table:\s*(?:main\.)?([a-z_]+)(?::\s*SQLITE_ERROR)?$/i.exec(error.message.trim());
-      if (missing && tables.some(table => table === missing[1].toLowerCase())) return fallback;
-      error = error.cause;
-    }
+    const missing = missingSchemaItem(cause, /^(?:D1_ERROR:\s*)?no such table:\s*(?:main\.)?([a-z_]+)(?::\s*SQLITE_ERROR)?$/i);
+    if (tables.some(table => table === missing)) return fallback;
     throw cause;
   };
+}
+
+/** Las migraciones 0059 y 0062 añadieron campos independientes. No omitir los demás datos del preingreso. */
+export async function loadPendingIntakes(db: ReturnType<typeof getDb>, ownerId: string) {
+  const links = patientIntakeLinks;
+  // SQLite puede interpretar un identificador entre comillas dobles como texto si la columna no existe.
+  // Calificar las columnas evita publicar el propio nombre de un campo como dato del paciente.
+  const field = (column: SQLiteColumn) => sql<string | null>`${links}.${sql.identifier(column.name)}`;
+  let withHealth = true, withExtra = true;
+  for (;;) {
+    try {
+      return await db.select({
+        id: links.id, name: field(links.submittedName), birthDate: field(links.submittedBirthDate), rut: field(links.submittedRut),
+        phone: field(links.submittedPhone), email: field(links.submittedEmail), receivedAt: field(links.usedAt),
+        health: withHealth ? field(links.submittedHealth) : sql<null>`NULL`,
+        extra: withExtra ? field(links.submittedExtra) : sql<null>`NULL`,
+      }).from(links)
+        .where(and(eq(links.ownerId, ownerId), isNull(links.patientId), isNotNull(links.usedAt), isNotNull(links.submittedName)))
+        .orderBy(desc(links.usedAt));
+    } catch (error) {
+      const column = missingSchemaItem(error, /^(?:D1_ERROR:\s*)?no such column:\s*(?:patient_intake_links\.)?(submitted_health|submitted_extra)(?: at offset \d+)?(?::\s*SQLITE_ERROR)?$/i);
+      if (column === "submitted_health" && withHealth) withHealth = false;
+      else if (column === "submitted_extra" && withExtra) withExtra = false;
+      else throw error;
+    }
+  }
 }
 
 /**

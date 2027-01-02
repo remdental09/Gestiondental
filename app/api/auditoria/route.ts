@@ -26,11 +26,16 @@ const BATCH = 3;
 
 const obj = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, never> : {});
 function chartOf(raw: string): OdontogramData {
-  let source: Record<string, unknown> = {};
-  try { source = obj(JSON.parse(raw)); } catch { /* ficha sin odontograma legible: se audita como vacía */ }
-  const teeth = { ...obj(source.teeth) } as Record<number, string>;
+  const source: unknown = JSON.parse(raw);
+  if (!source || typeof source !== "object" || Array.isArray(source)) throw new Error("Odontograma ilegible.");
+  const record = source as Record<string, unknown>;
+  for (const key of ["teeth", "surfaces", "missingReason", "crowns"]) {
+    const group = record[key];
+    if (group != null && (typeof group !== "object" || Array.isArray(group))) throw new Error("Odontograma ilegible.");
+  }
+  const teeth = { ...obj(record.teeth) } as Record<number, string>;
   for (const [key, value] of Object.entries(source)) if (/^\d{2}$/.test(key) && typeof value === "string") teeth[Number(key)] = value;
-  return { teeth, surfaces: obj(source.surfaces) as OdontogramData["surfaces"], missingReason: obj(source.missingReason) as OdontogramData["missingReason"], crowns: obj(source.crowns) as OdontogramData["crowns"], history: [] };
+  return { teeth, surfaces: obj(record.surfaces) as OdontogramData["surfaces"], missingReason: obj(record.missingReason) as OdontogramData["missingReason"], crowns: obj(record.crowns) as OdontogramData["crowns"], history: [] };
 }
 
 async function ensureTable(db: Db) {
@@ -61,17 +66,17 @@ export async function GET(request: Request) {
       recentNotesWithClaims(db, owner),
     ]);
     const patientById = new Map(patients.map(row => [row.id, row]));
-    const chartByPatient = new Map(charts.map(row => [row.patient_id, row.data]));
+    const chartByPatient = new Map(charts.map(row => [row.patient_id, chartOf(row.data)]));
     const budgetsByPatient = Map.groupBy(budgets, row => row.patient_id);
     const notesByPatient = Map.groupBy(notes, row => row.patient_id);
     const decided = new Map(decisions.map((row) => [row.finding_key, row.decision]));
     const day = dateInChile();
     const findings: Array<AuditFinding & { patientName: string; decision: "abierta" | "real" | "falsa" }> = [];
     for (const patient of patients) {
-      const chart = chartOf(chartByPatient.get(patient.id) ?? "{}");
-      const patientBudgets = (budgetsByPatient.get(patient.id) ?? []).flatMap((row) => {
-        try { return [{ id: row.id, title: row.title, items: decodeBudgetData(row.items).items }]; } catch { return []; }
-      });
+      const chart = chartByPatient.get(patient.id) ?? chartOf("{}");
+      const patientBudgets = (budgetsByPatient.get(patient.id) ?? []).map(row => ({
+        id: row.id, title: row.title, items: decodeBudgetData(row.items).items,
+      }));
       const patientNotes = (notesByPatient.get(patient.id) ?? []).map((row) => ({ id: row.id, clinicalDate: row.clinical_date, body: row.body, status: row.status }));
       for (const finding of auditRecord({ patientId: patient.id, chart, budgets: patientBudgets, notes: patientNotes, today: day })) {
         const decision = decided.get(finding.key);
@@ -83,7 +88,7 @@ export async function GET(request: Request) {
       if (!note.claims?.length) continue;
       const patient = patientById.get(note.patient_id);
       if (!patient) continue;
-      const chart = chartOf(chartByPatient.get(patient.id) ?? "{}");
+      const chart = chartByPatient.get(patient.id) ?? chartOf("{}");
       for (const finding of findNoteMismatches({ patientId: patient.id, noteId: note.id, clinicalDate: note.clinical_date, claims: note.claims, chart })) {
         const decision = decided.get(finding.key);
         findings.push({ ...finding, patientName: patient.name, decision: decision === "real" || decision === "falsa" ? decision : "abierta" });

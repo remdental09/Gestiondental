@@ -297,7 +297,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     return () => window.removeEventListener("niza-start-time", show);
   }, []);
   const handWatchRef = usePanelRef(() => new HandChangeWatch());
-  useEffect(() => {
+  useLayoutEffect(() => {
     screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId);
     // Un cambio de sección, pestaña o ficha que Niza no hizo es del profesional: se le avisa en su siguiente resultado (lib/live-hand-change.ts).
     handWatchRef.current.observe(screen, { open: sessionOpenRef.current || chatOpenRef.current, working: pendingCallsRef.current > 0 || chatBusyRef.current, sinceToolMs: Date.now() - (lastToolFinishedRef.current ?? 0) });
@@ -5098,13 +5098,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     : protectedWork() ? {shown:false,message:"Hay una edición o ventana abierta. Conservé su contenido. Revisa el estado y ofrece terminarla por voz."}
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   if(!result.shown && result.recordReason)rejectRecord(result.recordReason);
-                  if (result.shown) await settleScreen({ minMs: 200 });
-                  const screenAfter=screenRef.current;
                   const navigationSessionActive=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  if (result.shown && ((target?.kind==="section" && screenAfter?.section!==target.section) ||
-                      (target?.kind==="patient" && (screenAfter?.patientId!==target.patientId || screenAfter.tab!==patientTabLabel(target.tab))))) {
+                  const atDestination=()=>{
+                    const current=screenRef.current;
+                    if(target?.kind==="section")return current?.section===target.section;
+                    if(target?.kind==="patient")return current?.patientId===target.patientId && current.tab===patientTabLabel(target.tab);
+                    return true;
+                  };
+                  if (result.shown) await settleScreen({ minMs: 200, ready: () => !navigationSessionActive() || atDestination() });
+                  const screenAfter=screenRef.current;
+                  if (result.shown && (!navigationSessionActive() || !atDestination())) {
                     trace.add("navigation","failed");
-                    rejectRecord(target.kind==="patient" && screenAfter?.patientId===target.patientId?"record_verify_tab":"record_verify");
+                    rejectRecord(target?.kind==="patient" && screenAfter?.patientId===target.patientId?"record_verify_tab":"record_verify");
                     const message="No pude comprobar el destino solicitado. Consulta la pantalla actual antes de continuar.";
                     if(navigationSessionActive())setNavigationMessage(message);
                     output=JSON.stringify({shown:false,message,state:screenState()});
@@ -6976,13 +6981,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         {DESKTOP_QUIET_VOICE_AVAILABLE && wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
           <NizaDesktopTask start={() => { quietRequested.current = true; void startSession(); }} />}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
+        <div className="niza-scale flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
           <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
           <button type="button" onClick={() => { changeZoom("reset"); void zoomScreenWithImage("reset"); }} aria-label={"Tamaño normal. Ahora " + zoomPercent + " por ciento"} title="Volver al tamaño normal" className="min-w-7 rounded-full px-0.5 text-[10px] font-medium leading-4 text-[#473a6d] hover:bg-[#f3eef9]" data-testid="niza-zoom-reset">{zoomPercent}%</button>
           <button type="button" onClick={() => { changeZoom("out"); void zoomScreenWithImage("out"); }} aria-label="Achicar la pantalla y la imagen abierta" title="Achicar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
         </div>
         {/* En el teléfono, el micrófono y «Niza manos libres» llevaban a lo mismo (Luis, 23-dic-2026): queda un solo botón, que siempre abre la pantalla del micrófono. */}
-        {phoneWake ? <button type="button" onClick={() => chooseNizaMode("manos")} title="Conversar con Niza por voz" className="flex min-h-11 items-center gap-1.5 rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] px-3.5 text-sm font-semibold text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]" data-testid="niza-phone-hands-free">
+        {phoneWake ? <button type="button" onClick={() => chooseNizaMode("manos")} title="Conversar con Niza por voz" className="niza-hands-free flex min-h-11 items-center gap-1.5 rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] px-3.5 text-sm font-semibold text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]" data-testid="niza-phone-hands-free">
           <Mic className="size-5" aria-hidden="true" /> Niza manos libres
         </button> : <>
           <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Activar Niza manos libres: conversa sin abrir pantallas automáticamente." : "Niza manos libres está activa: conversa sin abrir pantallas automáticamente. Toca para volver al modo con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm hover:bg-white">Niza manos libres</button>
@@ -6991,7 +6996,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             <span className="hidden sm:inline">Niza · asistente de voz</span>
           </button>
         </>}
-        <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
+        <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="niza-write min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
         {wakeControl(!desktopDock)}
     </>;
     const idleAudio = <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />;
@@ -7005,7 +7010,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         </NizaDesktopDock>, desktopDock)}</>;
     }
     return (
-      <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
+      <div className={phoneWake ? "niza-phone-tools fixed z-30 print:hidden" :
+        "fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden"}>
         {idleAudio}{idleControls}
       </div>
     );

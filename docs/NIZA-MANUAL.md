@@ -123,7 +123,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
-- **odontograma-reintento-previo**: Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.
+- **odontograma-reintento-previo**: Si cambia el profesional, espacio o ficha, detén la operación. Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.
   - Motor: clinico. Ejemplo: «Marca las piezas en el odontograma». Origen: 2027-01-02: En la prueba de evolución en dos pasos se bloqueaba el segundo intento tras una lectura fallida. Prueba: `tests/niza-reintento-odontograma.test.mjs`.
 - **secuencia-web-verificada**: Agrupa la navegación solicitada en complete_task. Para varias lecturas compatibles usa consult_patient_sequence. Comprueba el destino tras cada paso. Ante dudas relee sin repetir escrituras.
   - Motor: directo. Ejemplo: «Abre evoluciones y abre presupuestos». Origen: 2027-01-01: Reducir esperas entre acciones web y verificar el resultado de cada lectura. Prueba: `tests/niza-web-speed.test.mjs`.
@@ -151,7 +151,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Niza, muéstrame la ficha de Ana Prueba». Origen: PR 1085, 2026-12-19: Se comparaba la orden por texto y la transcripción parcial bloqueaba la vista. Prueba: `tests/niza-display-gate.test.mjs`.
 - **clic-pulsa-tu-el-boton**: Cuando pida apretar, pulsar, tocar o hacer clic en un botón, hazlo tú con press_button (list_buttons si no sabes su nombre). Nunca le pidas que lo pulse él.
   - Motor: todos. Ejemplo: «Aprieta el botón comprimir todo». Origen: PR 765, 2026-12-10: Le decía al profesional que apretara él «Comprimir todo». Prueba: `tests/niza-manual.test.mjs`.
-- **clic-pantalla-quieta**: Tras un clic, una escritura o una navegación la app ya espera sola a que la pantalla quede quieta y te devuelve state: no agregues pausas ni llames get_screen_state aparte.
+- **clic-pantalla-quieta**: Tras un clic, una escritura o una navegación la app espera a que la pantalla quede quieta y comprueba la ficha y pestaña solicitadas. Usa el state devuelto sin pausas ni otra llamada a get_screen_state.
   - Motor: todos. Ejemplo: «Pulsa guardar y baja hasta el final». Origen: PR 976, 2026-12-15: Esperas fijas después de cada clic hacían lenta a Niza en pantalla. Prueba: `tests/niza-pantalla-rapida.test.mjs`.
 - **clic-cierra-ventanas**: «Cierra», «ciérrala» o «listo, cierra» = close_window (ventana, panel, menú o lista de más arriba); «cierra todo» = close_window con all=true. Si trae datos sin guardar, lee su pregunta y espera el sí.
   - Motor: todos. Ejemplo: «Listo, cierra la ventana». Origen: 2026-12-14: Luis: «Niza no sabe cerrar ventanas emergentes después de guardar». Prueba: `tests/niza-cierra-ventanas.test.mjs`.

@@ -56,11 +56,12 @@ export function watchScreen(root: Node | null = typeof document !== "undefined" 
   const started = now();
   let lastChange = started;
   let observer: MutationObserver | null = null;
+  let lifetime: ReturnType<typeof setTimeout> | undefined;
   if (root && typeof MutationObserver === "function") {
     observer = new MutationObserver(records => { if (records.some(record => !ownNode(record.target))) lastChange = now(); });
     observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
     // Si una acción termina antes (pregunta por voz, opción inexistente), la vigilancia no queda colgada.
-    const lifetime = setTimeout(() => { observer?.disconnect(); observer = null; }, WATCH_LIFETIME_MS);
+    lifetime = setTimeout(() => { observer?.disconnect(); observer = null; }, WATCH_LIFETIME_MS);
     (lifetime as { unref?: () => void }).unref?.();
   }
   return {
@@ -81,14 +82,19 @@ export function watchScreen(root: Node | null = typeof document !== "undefined" 
         await wait(Math.min(until, maxMs - elapsed, 120));
       }
     },
-    stop() { observer?.disconnect(); observer = null; },
+    stop() { clearTimeout(lifetime); observer?.disconnect(); observer = null; },
   };
 }
 
 /** Atajo: vigilar desde ahora y esperar a que la pantalla se asiente. */
-export async function settleScreen(options: { quietMs?: number; minMs?: number; maxMs?: number } = {}): Promise<{ waitedMs: number; settled: boolean }> {
+export async function settleScreen(options: { quietMs?: number; minMs?: number; maxMs?: number; ready?: () => boolean } = {}): Promise<{ waitedMs: number; settled: boolean }> {
   const watch = watchScreen();
-  try { return await watch.quiet(options); } finally { watch.stop(); }
+  // Un DOM que dejó de cambiar no prueba por sí solo que React haya
+  // publicado la ficha. Compartir límite y observador entre ambas señales.
+  const { ready, ...timing } = options;
+  try {
+    return await watch.quiet({ ...timing, busy: () => (ready && !ready()) || (typeof document !== "undefined" && screenBusy()) });
+  } finally { watch.stop(); }
 }
 
 /** Espera a que un desplazamiento suave termine (la posición deja de moverse), en vez de una pausa fija. */

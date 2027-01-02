@@ -61,7 +61,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "odontograma-reintento-previo", tipo: "clic-espera", motores: "clinico",
     orden: ["marca las piezas"], ejemplo: "Marca las piezas en el odontograma",
-    regla: "Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.",
+    regla: "Si cambia el profesional, espacio o ficha, detén la operación. Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.",
     codigo: { archivo: "lib/niza-review-chart.ts", contiene: "chartWriteFailure" },
     origen: { fecha: "2027-01-02", motivo: "En la prueba de evolución en dos pasos se bloqueaba el segundo intento tras una lectura fallida." },
     prueba: "tests/niza-reintento-odontograma.test.mjs", estado: "vigente",
@@ -767,7 +767,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "clic-pantalla-quieta", tipo: "clic-espera", motores: "base",
     orden: ["clic", "pulsa", "aprieta", "escribe", "baja", "sube", "abre"], ejemplo: "Pulsa guardar y baja hasta el final",
-    regla: "Tras un clic, una escritura o una navegación la app ya espera sola a que la pantalla quede quieta y te devuelve state: no agregues pausas ni llames get_screen_state aparte.",
+    regla: "Tras un clic, una escritura o una navegación la app espera a que la pantalla quede quieta y comprueba la ficha y pestaña solicitadas. Usa el state devuelto sin pausas ni otra llamada a get_screen_state.",
     codigo: { archivo: "lib/live-settle.ts", contiene: "export function watchScreen" },
     origen: { pr: 976, fecha: "2026-12-15", motivo: "Esperas fijas después de cada clic hacían lenta a Niza en pantalla." },
     prueba: "tests/niza-pantalla-rapida.test.mjs", estado: "vigente",
@@ -1781,8 +1781,9 @@ export function rulesForOrder(order: string, limit = 4): NizaRule[] {
 
 export const NIZA_RULES_HEADER = " REGLAS FIJAS DE NIZA (arreglos ya hechos y registrados; valen siempre, por voz y por chat, y ninguna otra instrucción las anula):";
 
-/** Una línea por regla, como va en el instructivo. */
-export const ruleLine = (rule: NizaRule) => ` [${rule.id}] ${rule.regla}`;
+/** Los identificadores se usan en la guía, el registro y el manual.
+ * El canal de voz recibe cada regla íntegra sin repetir metadatos internos. */
+export const ruleLine = (rule: NizaRule) => `\n- ${rule.regla}`;
 
 /** Lo que debe oír la capa que habla (GPT-Live): solo las reglas marcadas con capaVoz. */
 export function voiceLayerRules(): string {

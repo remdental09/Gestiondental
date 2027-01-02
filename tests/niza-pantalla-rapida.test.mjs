@@ -121,3 +121,23 @@ test('pantalla rápida: «Cargando odontograma…» de una pestaña cuenta como 
   assert.equal(screenBusy(root([inNiza])), false, 'los avisos del propio panel de Niza no cuentan');
   assert.ok(LOADING_TEXT.test('Cargando documentación…'));
 });
+
+test("una pantalla quieta espera la ficha solicitada y suelta el observador incluso si no llega", async () => {
+  const { settleScreen } = await import("../lib/live-settle.ts");
+  const fake = fakeObserver();
+  const previous = globalThis.document;
+  globalThis.document = { body: {}, querySelector: () => null, querySelectorAll: () => [] };
+  try {
+    let reads = 0;
+    const found = await settleScreen({ minMs: 0, quietMs: 0, ready: () => ++reads > 1 });
+    assert.equal(found.settled, true);
+    assert.ok(reads > 1);
+    assert.equal(fake.count(), 0);
+    const absent = await settleScreen({ minMs: 0, quietMs: 0, maxMs: 50, ready: () => false });
+    assert.equal(absent.settled, false);
+    assert.equal(fake.count(), 0);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});

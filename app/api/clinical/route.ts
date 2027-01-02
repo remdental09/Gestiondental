@@ -7,7 +7,7 @@ import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
 import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
 import { emailFromInput } from "@/lib/spoken-email";
-import { loadRecordRows, onMissingTable } from "./record-queries";
+import { loadPendingIntakes, loadRecordRows, onMissingTable } from "./record-queries";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -405,11 +405,7 @@ export async function GET(request?: Request) {
       db.select().from(calendarEvents).where(eq(calendarEvents.ownerId, ownerId)).orderBy(calendarEvents.startAt),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(onMissingTable([], "patient_intake_links")),
-      db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, extra: patientIntakeLinks.submittedExtra, receivedAt: patientIntakeLinks.usedAt })
-        .from(patientIntakeLinks)
-        .where(and(eq(patientIntakeLinks.ownerId, ownerId), isNull(patientIntakeLinks.patientId), isNotNull(patientIntakeLinks.usedAt), isNotNull(patientIntakeLinks.submittedName)))
-        .orderBy(desc(patientIntakeLinks.usedAt))
-        .catch(onMissingTable([], "patient_intake_links")),
+      loadPendingIntakes(db, ownerId).catch(onMissingTable([], "patient_intake_links")),
       calendarAccountsP,
     ]);
     const { ps, as } = records;

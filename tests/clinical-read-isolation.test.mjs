@@ -154,5 +154,25 @@ test("lectura clínica y permisos con D1 local", async t => {
       await db.prepare("UPDATE evolutions SET body = ? WHERE id = ?").bind("", id).run();
       assert.equal((await read()).claims, null);
     });
+
+    await t.test("auditoría rechaza datos ilegibles sin emitir conclusiones parciales", async () => {
+      const { GET } = await import("../app/api/auditoria/route.ts");
+      const audit = () => GET(new Request("https://x.test/api/auditoria?patientId=1"));
+      assert.equal((await audit()).status, 200);
+      for (const [table, column, bad] of [
+        ["tooth_statuses", "data", "{"],
+        ["tooth_statuses", "data", '{"teeth":false}'],
+        ["budgets", "items", "{"],
+      ]) {
+        const row = await db.prepare(`SELECT ${column} AS original FROM ${table} WHERE patient_id=1`).first();
+        const write = value => db.prepare(`UPDATE ${table} SET ${column}=? WHERE patient_id=1`).bind(value).run();
+        await write(bad);
+        const response = await audit();
+        assert.equal(response.status, 503);
+        assert.deepEqual(Object.keys(await response.json()), ["error"]);
+        await write(row.original);
+        assert.equal((await audit()).status, 200);
+      }
+    });
   });
 });

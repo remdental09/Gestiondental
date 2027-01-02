@@ -456,3 +456,37 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   .appt-week-columns { grid-template-columns: repeat(var(--days), minmax(0, 1fr)); gap: 2px; }
   .appt-week-column { display: block; }
 }
+
+/* En teléfono, dejar libres el buscador y las acciones del contenido.
+   Ayuda conserva el extremo derecho. Los avisos tienen su propia fila. */
+@media screen {
+  .niza-phone-tools {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    right: 60px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(62px, 28%);
+    align-items: center;
+    gap: 5px;
+    width: min(360px, calc(100vw - 68px));
+  }
+  .niza-phone-tools > :not(.niza-scale, .niza-hands-free, .niza-write) { grid-column: 1 / -1 }
+  .niza-phone-tools .niza-scale { flex-direction: row; box-shadow: 0 2px 8px #372d4e1c }
+  .niza-phone-tools .niza-scale button { min-height: 40px; min-width: 28px }
+  .niza-phone-tools :is(.niza-hands-free, .niza-write) {
+    justify-content: center;
+    min-height: 44px;
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    text-wrap: balance;
+    box-shadow: 0 2px 8px #372d4e1c;
+  }
+  .niza-phone-tools .niza-hands-free { color: white; background: #594775; border-color: #594775 }
+  .niza-phone-tools .niza-hands-free svg { flex-shrink: 0; width: 16px }
+  html:has(.niza-phone-tools) { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)) }
+  body:has(.niza-phone-tools) main { padding-bottom: calc(72px + env(safe-area-inset-bottom)) }
+}
+@media screen and (max-width: 360px) {
+  .niza-phone-tools { gap: 3px }
+  .niza-phone-tools .niza-hands-free svg { display: none }
+}

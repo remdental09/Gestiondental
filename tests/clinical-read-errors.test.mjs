@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { HEALTH_QUESTIONS, parseHealthDeclaration } from "../lib/health-declaration.ts";
 import { withClinicalD1 } from "./helpers/clinical-d1.mjs";
 
 test("un fallo de lectura en D1 no se publica como datos clínicos vacíos", async t => {
@@ -63,6 +64,28 @@ test("un fallo de lectura en D1 no se publica como datos clínicos vacíos", asy
       const legacy = await check(single, "payments", "D1_ERROR: no such table: payments: SQLITE_ERROR", 200);
       assert.deepEqual(legacy.payments, []);
       assert.deepEqual(legacy.notes, before.notes);
+    });
+    await t.test("preingresos de los esquemas 0061 y 0058 conservan cada dato disponible", async () => {
+      // Misma declaración que en declaracion-salud.test.mjs. Solo se renombra en esta D1 temporal.
+      const answers = Object.fromEntries(HEALTH_QUESTIONS.map(q => [q.id, { a: "no", d: "" }]));
+      const { value } = parseHealthDeclaration({ answers, pregnancy: "no-aplica", signer: "Persona Ficticia", accepted: true }, new Date("2026-12-09T15:00:00Z"));
+      await db.prepare(`INSERT INTO patient_intake_links (id, owner_id, token_hash, expires_at, created_at, used_at, submitted_name, submitted_health)
+        SELECT p.id, p.owner_id, p.name, b.created_at, b.created_at, b.created_at, p.name, ?
+        FROM patients p JOIN budgets b ON b.patient_id = p.id AND b.owner_id = p.owner_id`).bind(JSON.stringify(value)).run();
+      const pending = async () => {
+        const { status, body } = await full();
+        assert.equal(status, 200);
+        return body.pendingPatientIntakes;
+      };
+      const current = await pending();
+      assert.deepEqual(current.map(row => row.id).sort(), [1, 2]);
+      assert.equal(current[0].health.signer, value.signer);
+      await db.prepare("ALTER TABLE patient_intake_links RENAME COLUMN submitted_extra TO old_extra").run();
+      assert.deepEqual(await pending(), current);
+      await db.prepare("ALTER TABLE patient_intake_links RENAME COLUMN submitted_health TO old_health").run();
+      assert.deepEqual(await pending(), current.map(row => ({ ...row, health: null })));
+      await db.prepare("ALTER TABLE patient_intake_links RENAME COLUMN submitted_rut TO old_rut").run();
+      assert.equal((await full()).status, 503);
     });
   });
 });
