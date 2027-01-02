@@ -95,7 +95,7 @@ import { dictationWithNumbering, nizaToothLabel, numberingMatters } from "@/lib/
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { localBudgetRows } from "@/lib/niza-budget-revision";
-import { detachEditor, draftDisplayBlock, matchesDraftWindow, otherDraftWindow, verifyDraftEditor, verifyEditor } from "@/lib/niza-window-proof";
+import { editorInFront, detachEditor, draftDisplayBlock, matchesDraftWindow, otherDraftWindow, verifyDraftEditor, verifyEditor } from "@/lib/niza-window-proof";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
 import { readDocumentProof, verifyBudgetDocument } from "@/lib/budget-document-proof";
 import { printBudgetLocally } from "@/lib/live-local-print";
@@ -1793,6 +1793,16 @@ export default function Home(){
     if(!op&&name!=="show_budget_draft")return {ok:false,message:"Operación de presupuesto no disponible."};
     if(args.patientId!==undefined&&!patients.some(p=>p.id===args.patientId))return {ok:false,reason:"patient_unavailable",message:"Identifica al paciente autorizado antes de preparar el presupuesto."};
     const target:{draftId?:string;patientId?:number}={...(typeof args.draftId==="string"?{draftId:args.draftId}:{}),...(typeof args.patientId==="number"?{patientId:args.patientId}:{})};
+    if(op==="edit"&&args.operation==="batch"){
+      const origin=budgetOriginRef.current,shown=shownDraft.current;
+      if(!target.patientId||!target.draftId||savingRef.current||quickBudgetOrigin.current||
+         selectedIdRef.current>0&&selectedIdRef.current!==target.patientId||
+         shown&&(shown.patientId!==target.patientId||shown.draftId!==target.draftId)||
+         origin&&(!shown||origin.editorKey!==shown.editorKey||origin.scope!==budgetScopeRef.current||origin.patientId!==target.patientId))
+        return visibleBudgetChanged();
+      if(shown&&draftSnapshot(budgetFormRef.current.title,budgetFormRef.current.items)!==shown.snapshot)
+        return {ok:false,changed:false,saved:false,reason:"local_changes",message:"Hay cambios manuales. Sincroniza con get_budget_draft y usa la revisión actual."};
+    }
     // Mostrar no adopta, sincroniza ni reemplaza datos del editor. Incluso una eliminación local sigue intacta.
     if(name==="show_budget_draft"){
       if(!viewCurrent())return visibleBudgetChanged();
@@ -1819,6 +1829,11 @@ export default function Home(){
       if(modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current||savingRef.current||otherDraftWindow())return occupied();
       return openServerDraft(draft as DraftResponse&{draftId:string;patientId:number},viewCurrent);
     }
+    if(op==="get"&&args.statusOnly===true){
+      if(!target.draftId||!target.patientId)return visibleBudgetChanged();
+      const result=await draftRequest("get",target,request);
+      return {...result,statusOnly:true,changed:false,message:"Solo consulta de estado. Informa lo comprobado sin repetir la edición."};
+    }
     // Un presupuesto empezado a mano pasa al servidor la primera vez que Niza trabaja con él (y desde ahí no se pierde).
     if(op!=="list"&&op!=="status"){const adopted=await adoptManualDraft(target);if(adopted)return {...adopted,message:"No pude conservar en el servidor el presupuesto abierto en pantalla: "+String(adopted.message??"")};}
     // El borrador visible es la referencia inequívoca cuando no se nombra otro.
@@ -1830,7 +1845,7 @@ export default function Home(){
     if(editorOrigin&&(visibleBudgetOrigin(args.editorKey)!==editorOrigin||shownDraft.current?.editorKey!==editorOrigin.editorKey||shownDraft.current?.draftId!==args.draftId))return visibleBudgetChanged();
     if(name==="save_budget_draft"&&!approved)return {ok:true,saved:false,question:"¿Guardo el presupuesto?"};
     const body:Record<string,unknown>={...target,channel:"niza"};
-    for(const key of ["budgetId","title","newDraft","revision","priceReview","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","expectedDiscardVersions","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
+    for(const key of ["budgetId","title","newDraft","revision","priceReview","operation","index","row","changes","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","expectedDiscardVersions","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
     if(op==="edit"&&tariff)body.tariff=tariff;
     if(op==="edit"||op==="compose")body.numbering=voiceNumbering;
     const saves=op==="save"||op==="compose"&&args.save===true;
@@ -1864,6 +1879,20 @@ export default function Home(){
     return undefined;
   };
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,previewCurrent?:()=>boolean,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
+    if(name==="inspect_budget_editor"){
+      // Lectura local del formulario completo. Mirar no crea ni sincroniza borradores.
+      const origin=visibleBudgetOrigin(args.editorKey),shown=shownDraft.current;
+      if(!origin||!tabAllowed(spaceRole,"presupuestos")||origin.patientId!==args.patientId||
+        !editorInFront(origin.editorKey)||otherDraftWindow(origin.editorKey)||savingRef.current||
+        shown&&(shown.patientId!==origin.patientId||shown.editorKey!==origin.editorKey))return {};
+      const {title,items}=budgetFormRef.current;
+      const synced=shown&&draftSnapshot(title,items)===shown.snapshot;
+      const rows=filledBudgetRows(items).map(({label,phase,teeth,zone,surfaces,quantity,billingUnit,amount,discountPercent,discountAmount},index)=>
+        ({index,label,phase,teeth,zone,surfaces,quantity,billingUnit,hasAssignedPrice:amount>0,hasDiscount:!!(discountPercent||discountAmount)}));
+      return {budgetEditor:{patientId:origin.patientId,title,rows,...(synced?
+        {draftId:shown.draftId,revision:shown.revision,action:"edit_budget_draft"}:
+        {localChanges:true,action:"get_budget_draft"})}};
+    }
     if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows,request,previewCurrent);
     if(name==="remember_budget_preview"){void draftRequest("remember",{patientId:args.patientId,budgetId:args.budgetId,operation:"preview_budget_pdf",pdf:String(args.pdf??"")});return {ok:true};}
     if(name==="print_budget"){

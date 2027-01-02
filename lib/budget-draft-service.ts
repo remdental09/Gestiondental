@@ -119,6 +119,9 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
   }
   if (op === "validate") return validateDraft(draft, body.allowUndefinedValues === true);
   if (op === "edit" || op === "protocol") {
+    if(body.operation==="batch"&&(op!=="edit"||body.draftId!==draft.id||body.patientId!==draft.patientId||
+      body.save||body.confirmationId||body.priceReview))
+      return {ok:false,changed:false,saved:false,message:"Indica la ficha y el borrador exactos para editar el conjunto."};
     const hasPayments = draft.sourceBudgetId ? await ctx.hasPayments(draft.patientId, draft.sourceBudgetId) : false;
     let tariff=ctx.requireTariff?undefined:tariffOf(body.tariff);
     const reject=()=>({ok:false,changed:false,saved:false,needsClarification:true,message:tariffClarification});
@@ -140,7 +143,8 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
       }
     }
     return editDraft(ctx.db, ctx.owner, draft, op === "protocol" ? { ...body, operation: "protocol" } : body,
-      { tariff, numbering: numbering(body.numbering), hasPayments, protocolRows: body.protocolRows });
+      { tariff, catalogs:body.operation==="batch"&&Array.isArray(body.changes)&&body.changes.some(c=>c?.row?.label!==undefined||c?.row?.tariffKey!==undefined)
+          ?await ctx.tariffs?.():undefined, numbering: numbering(body.numbering), hasPayments, protocolRows: body.protocolRows });
   }
   if (op === "save") {
     // Editar un folio: si cambió en otra parte desde que se preparó el borrador, no se pisa (se informa sin tocar el borrador).

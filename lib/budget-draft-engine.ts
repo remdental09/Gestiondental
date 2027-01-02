@@ -10,6 +10,8 @@
  */
 import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, preservesBudgetClinicalHistory, sameBudgetContents, type BudgetItem } from "./budget-plans.ts";
 import { applyVoiceProtocol, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "./live-budget.ts";
+import { applyBudgetEdits } from "./budget-edit-batch.ts";
+import type { CatalogTariff } from "./budget-one-step.ts";
 import type { ToothNumbering } from "./tooth-numbering.ts";
 
 type Value = string | number | null;
@@ -269,12 +271,12 @@ const conflict = async (db: DraftDb, o: DraftOwner, id: string): Promise<Result>
     message: "El borrador cambió desde la revisión que usaste (otra edición, otro canal o el editor). No se aplicó el cambio: usa la revisión actual y repite solo lo pendiente." };
 };
 
-export type EditInput = { revision?: unknown; operation?: unknown; title?: unknown; index?: unknown; row?: unknown; notes?: unknown; items?: unknown };
+export type EditInput = { changes?: unknown; revision?: unknown; operation?: unknown; title?: unknown; index?: unknown; row?: unknown; notes?: unknown; items?: unknown };
 /**
  * Una edición por llamada: título, agregar, actualizar o quitar una prestación, notas, o reemplazar todo (editor manual).
  * La revisión es obligatoria: una orden repetida o antigua no duplica filas ni pisa cambios más nuevos.
  */
-export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, input: EditInput, ctx: { tariff?: VoiceTariff; numbering?: ToothNumbering | null; hasPayments?: boolean; protocolRows?: unknown } = {}): Promise<Result> {
+export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, input: EditInput, ctx: { tariff?: VoiceTariff; numbering?: ToothNumbering | null; hasPayments?: boolean; catalogs?:readonly CatalogTariff[]; protocolRows?: unknown } = {}): Promise<Result> {
   if (!EDITABLE.includes(draft.status)) return { ok: false, changed: false, reason: "locked_" + draft.status,
     message: draft.status === "saving" || draft.status === "uncertain" ? "Hay un guardado de este borrador por verificar. Usa save_budget_draft o get_budget_operation_status para comprobarlo antes de editar." : "Este borrador ya está " + STATUS_LABEL[draft.status] + "." };
   const expected = revisionNumber(input.revision);
@@ -282,7 +284,12 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
   if (String(expected) !== draft.revision) return conflict(db, o, draft.id);
   let title = draft.title, items = draft.items, notes = draft.notes;
   const op = input.operation;
-  if (op === "notes") {
+  let batch;
+  if(op==="batch"){
+    batch=applyBudgetEdits(draft,input,ctx.catalogs??[],ctx.numbering);
+    if(!batch.ok)return batch;
+    ({title,items,notes}=batch);
+  } else if (op === "notes") {
     if (typeof input.notes !== "string") return { ok: false, changed: false, message: "Faltan las observaciones." };
     notes = input.notes.trim().slice(0, 2000);
   } else if (op === "replace") {
@@ -311,6 +318,10 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
   if (!saved) return conflict(db, o, draft.id);
   const valueChange=op==="update"&&input.row&&typeof input.row==="object"&&
     ("unitPrice" in input.row||"priceInput" in input.row||"useTariffPrice" in input.row&&input.row.useTariffPrice===true);
+  if(batch&&(Number(saved.revision)!==Number(draft.revision)+1||saved.title!==title||saved.notes!==notes||
+      JSON.stringify(saved.items)!==JSON.stringify(items)))
+    return {ok:false,saved:false,uncertain:true,verificationFailed:true,reason:"draft_readback",
+      message:"No pude verificar el plan completo. Relee el borrador antes de continuar sin repetir la edición."};
   if(valueChange){
     const expected=items[Number(input.index)], actual=saved.items[Number(input.index)];
     if(Number(saved.revision)!==Number(draft.revision)+1||!actual||!expected||actual.label!==expected.label||
@@ -320,7 +331,8 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
   }
   await rememberContext(db, o, { patientId: saved.patientId, draftId: saved.id, operation: "edit_budget_draft", result: "ok" });
   const activeIndex = op === "add" ? saved.items.length - 1 : op === "update" ? Number(input.index) : null;
-  return { ok: true, changed: true, prepared: true, saved: false, ...draftSummary(saved), ...(valueChange?{priceVerified:true}:{}), activeIndex,
+  return { ok: true, changed: true, prepared: true, saved: false, ...draftSummary(saved), ...(valueChange||batch?.priceChanged?{priceVerified:true}:{}), activeIndex,
+    ...(batch?{batchVerified:true,updated:batch.count}:{}),
     activeRow: activeIndex === null ? null : saved.items[activeIndex] ?? null,
     message: "Borrador actualizado y conservado en SpeakDent (revisión " + saved.revision + "). No está guardado como presupuesto todavía." };
 }
