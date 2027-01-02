@@ -19,9 +19,20 @@ const support=new Set(["intent_review","select_engine","get_screen_state","look_
 /** Un turno puede disparar varias acciones. Un fallo manda; si no lo hubo, la primera acción pedida.
  * Una frase sin acción ni fallo suele ser conversación de fondo: no se guarda. */
 export function mainEvent(events:Operation[]):Operation|undefined{
-  const usable=events.filter(libraryEvent).sort((a,b)=>a.at-b.at);
-  const calls=usable.filter(e=>!support.has(e.tool));
-  return calls.find(e=>issues.includes(e.result))??usable.find(e=>issues.includes(e.result))??calls[0];
+  // Un lote puede llegar desordenado. En empates prevalece la primera
+  // referencia observada, como en una ordenación estable por hora.
+  let first:Operation|undefined,failed:Operation|undefined,failedSupport:Operation|undefined;
+  for(const event of events){
+    if(!libraryEvent(event))continue;
+    const issue=issues.includes(event.result);
+    if(support.has(event.tool)){
+      if(issue&&(!failedSupport||event.at<failedSupport.at))failedSupport=event;
+      continue;
+    }
+    if(!first||event.at<first.at)first=event;
+    if(issue&&(!failed||event.at<failed.at))failed=event;
+  }
+  return failed??failedSupport??first;
 }
 
 /** Lo que terminó bien sirve de respuesta correcta sin que nadie lo marque.
@@ -63,16 +74,20 @@ export function readRun(name:string,m?:Record<string,string>):Run|null{
 
 /** Resumen que alimenta la mejora: qué acierta, qué confunde y qué dejó de funcionar con la versión nueva. */
 export function libraryReport(runs:Run[]){
-  const done=runs.filter(r=>r.outcome&&r.outcome!=="error");
+  const counts={ok:0,step:0,other:0,none:0};
+  let simulated=0,regressions=0,recovered=0;
   const confusions=new Map<string,{expected:string;heard:string;count:number}>();
-  for(const r of done)if(r.outcome==="other"||r.outcome==="none"){
+  for(const r of runs){
+    if(!r.outcome||r.outcome==="error")continue;
+    simulated++;
+    if(Object.hasOwn(counts,r.outcome))counts[r.outcome]++;
+    if(r.previous==="ok"&&r.outcome!=="ok")regressions++;
+    if(r.outcome==="ok"&&r.previous&&r.previous!=="ok"&&r.previous!=="error")recovered++;
+    if(r.outcome!=="other"&&r.outcome!=="none")continue;
     const heard=r.heard??"",key=r.expected+"/"+heard,item=confusions.get(key)??{expected:r.expected,heard,count:0};
     item.count++;confusions.set(key,item);
   }
-  const count=(o:Outcome)=>done.filter(r=>r.outcome===o).length;
-  return {examples:runs.length,simulated:done.length,ok:count("ok"),step:count("step"),other:count("other"),none:count("none"),
-    regressions:done.filter(r=>r.previous==="ok"&&r.outcome!=="ok").length,
-    recovered:done.filter(r=>r.outcome==="ok"&&!!r.previous&&r.previous!=="ok"&&r.previous!=="error").length,
+  return {examples:runs.length,simulated,...counts,regressions,recovered,
     confusions:[...confusions.values()].sort((a,b)=>b.count-a.count).slice(0,20)};
 }
 export type LibraryReport=ReturnType<typeof libraryReport>;

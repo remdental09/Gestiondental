@@ -43,6 +43,7 @@ test("reglas de Luis que nunca se retiran: paridad y confirmaciones destructivas
 // ── 2. Cada regla llega a la sesión de voz, al chat escrito y a la capa que habla ─────────────────────────────────────────
 test("sesión de voz: cada regla vigente va en el instructivo de su motor, en manos libres y con pantalla", () => {
   for (const rule of activeNizaRules()) for (const mode of ["manos", "pantalla"]) {
+    assert.ok(ruleLine(rule).includes(rule.regla), rule.id);
     for (const engine of enginesOf(rule.motores)) assert.ok(instructionsFor(engine, mode).includes(ruleLine(rule)), `${rule.id} no llega al motor ${engine} (${mode})`);
     assert.ok(instructionsFor("todos", mode).includes(ruleLine(rule)), `${rule.id} no llega a «todos» (${mode})`);
   }

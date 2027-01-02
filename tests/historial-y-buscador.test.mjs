@@ -147,3 +147,14 @@ test("historial: la pestaña está disponible para los roles y tiene dirección 
   assert.equal(url, "/?paciente=9&seccion=historial");
   assert.equal(parseAppUrl(url.slice(1)).tab, "historial");
 });
+
+test("buscador: el corte por lotes respeta la prioridad, la estabilidad de empates y los límites", () => {
+  const repeated = Array(30).fill(patients).flat();
+  for (const query of ["ana", "á", "munoz ana", "111111111", "9 3333 4444", "zzz"]) {
+    const allMatches = searchPatients(repeated, query, repeated.length);
+    for (const limit of [0, 1, 2, 5, 8, 30, 31]) {
+      assert.deepEqual(searchPatients(repeated, query, limit), allMatches.slice(0, limit));
+    }
+  }
+  assert.deepEqual(searchPatients([...Array(30).fill(patients[2]), patients[0]], "ana", 1), [patients[0]]);
+});

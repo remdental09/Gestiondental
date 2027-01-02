@@ -12,7 +12,7 @@ async function ensure(db: Db) {
   ).run();
 }
 
-export async function loadProfiles(ownerId: string): Promise<Map<number, PatientProfile>> {
+export async function loadProfiles(ownerId: string, strict = false): Promise<Map<number, PatientProfile>> {
   const map = new Map<number, PatientProfile>();
   const db = database();
   if (!db) return map;
@@ -22,7 +22,7 @@ export async function loadProfiles(ownerId: string): Promise<Map<number, Patient
     for (const row of results) {
       try { map.set(row.patient_id, normalizeProfile(JSON.parse(row.data))); } catch { /* fila ilegible: la ficha sigue sin esos datos */ }
     }
-  } catch { /* sin datos adicionales: la ficha sigue funcionando */ }
+  } catch (error) { if (strict) throw error; }
   return map;
 }
 

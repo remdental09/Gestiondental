@@ -1,3 +1,4 @@
+import {controlTone} from "./fixtures/niza-resources.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -53,7 +54,7 @@ for(const [order,tool,reply] of [["Vuelve a desbloquear el 31 de diciembre","rem
 for(const rate of [16000,44100,48000]){
  test("solo el eco alineado de salida se descarta a "+rate+" Hz",()=>{
   const echo=new OutputEcho();
-  const remote=Float32Array.from({length:1024},(_,i)=>.2*Math.sin(i*i*.001));
+  const remote=controlTone();
   const delayed=remote.map(x=>x*.3);
   assert.ok(echo.sample(delayed,remote,rate));
   const next=remote.map((x,i)=>x*Math.cos(i));
@@ -93,7 +94,7 @@ test("salida de Niza durante una orden ya recuperada · una mezcla real revoca, 
  const disconnect=attachTranscriptRecovery(ctx,()=>({mic,remote,valid:true,quiet:false}),r);
  try{
   revoked=false;
-  const wave=Float32Array.from({length:1024},(_,i)=>.2*Math.sin(i*i*.001));
+  const wave=controlTone();
   const quiet=new Float32Array(1024);
   const feed=(a,b)=>{now+=64;processor.onaudioprocess({inputBuffer:{sampleRate:16000,numberOfChannels:2,getChannelData:i=>i?b:a}});};
   for(let i=0;i<6;i++)feed(quiet,quiet);

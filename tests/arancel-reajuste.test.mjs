@@ -102,3 +102,23 @@ test("el catálogo completo más 500 propias se reajusta en una sola pasada ráp
   assert.ok(performance.now() - start < 2_000);
   assert.equal(sql.prepare("SELECT (SELECT SUM(price) FROM prestacion_prices) + (SELECT SUM(price) FROM custom_prestaciones) AS s").get().s, 14_630_000);
 });
+
+test("deshacer comprueba el último reajuste dentro del lote aunque haya intervenido otra pestaña", async () => {
+  const { db, prices } = d1();
+  await applyAdjustment(db, "ana", input);
+  const first = await lastAdjustment(db, "ana");
+  const other = {
+    ...input,
+    seen: { "catalog:5001001": 22_000, "catalog:5001002": 38_500, "custom:1": 55_000 },
+    changes: [["catalog:5001001", 22_000, 24_200]],
+  };
+  const concurrent = { ...db, async batch(statements) {
+    assert.equal(await applyAdjustment(db, "ana", other), true);
+    return db.batch(statements);
+  }};
+  assert.equal(await undoAdjustment(concurrent, "ana", first.id), null);
+  assert.deepEqual(prices("ana"), [24_200, 38_500, 55_000, null]);
+  assert.equal(await undoAdjustment(db, "ana", (await lastAdjustment(db, "ana")).id), 1);
+  assert.equal(await undoAdjustment(db, "ana", first.id), 3);
+  assert.deepEqual(prices("ana"), [20_000, 35_000, 50_000, null]);
+});

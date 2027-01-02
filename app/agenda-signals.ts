@@ -1,5 +1,5 @@
 import { loadConfirmations } from "@/app/appointment-confirmations-db";
-import { confirmedByMail, declinedEvents, sentReminders } from "@/app/appointment-mail-db";
+import { reminderRead } from "@/app/appointment-mail-db";
 import { loadWhatsAppAnswers } from "@/app/whatsapp-answers-db";
 import { listPriorities } from "@/app/priority-db";
 import type { PriorityItem } from "@/lib/priority";
@@ -24,13 +24,14 @@ export async function loadAgendaSignals(ownerId: string, today: string): Promise
   const unavailable: AgendaSignals["unavailable"] = [];
   const read = <T>(source: AgendaSignals["unavailable"][number], promise: Promise<T>, empty: T) =>
     promise.catch(() => { if (!unavailable.includes(source)) unavailable.push(source); return empty; });
+  const mail = reminderRead(ownerId);
   const [byCalendar, byMail, whatsappAnswers, sent, priorities, mailDeclined] = await Promise.all([
     read("confirmaciones", loadConfirmations(ownerId), {} as Record<number, string>),
-    read("correos", confirmedByMail(ownerId), {} as Record<number, string>),
+    read("correos", mail.confirmed(), {} as Record<number, string>),
     read("whatsapp", loadWhatsAppAnswers(ownerId), { confirmed: {} as Record<number, string>, confirmedAt: {} as Record<number, string>, declined: [] as number[] }),
-    read("correos", sentReminders(ownerId), {} as Record<number, string>),
+    read("correos", mail.sent(), {} as Record<number, string>),
     read("prioritarias", listPriorities(ownerId, today), [] as PriorityItem[]),
-    read("correos", declinedEvents(ownerId), [] as number[]),
+    read("correos", mail.declined(), [] as number[]),
   ]);
   if (unavailable.length) console.warn("agenda de Niza: fuentes sin leer", unavailable.join(", "));
   // De byMail solo cuentan como confirmación las citas propias (ids negativos), que no están en appointment_confirmations; en los

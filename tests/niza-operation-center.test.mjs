@@ -1,3 +1,4 @@
+import {operationEvent as event} from "./fixtures/niza-resources.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
@@ -10,8 +11,6 @@ import {recordOperations, operationReport, flowHistory} from "../app/niza-operat
 import {NizaTrace} from "../lib/live-diagnostic-trace.ts";
 
 const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
-const event=(overrides={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now(),build:0,platform:"android",mode:"hands",browser:"chrome",
-  tool:"mark_teeth",result:"verified",signal:"none",ms:1190,requested:2,confirmed:2,checked:2,points:[{stage:"post_read",code:"ok",ms:600}],...overrides});
 function database(){
   const sqlite=new DatabaseSync(":memory:");
   const sql=read("drizzle/0083_niza_operations.sql");

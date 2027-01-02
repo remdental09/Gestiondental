@@ -1,3 +1,4 @@
+import { dateInChile } from "./chile-day.ts";
 // Citas agendadas en la ficha («Agendar control») mostradas como eventos de la agenda general.
 import { normalizedAppointmentText } from "./appointment-booking.ts";
 export type FichaAppointment = { id: number; patientId: number; day: string; time: string; reason: string; minutes?: number };
@@ -16,11 +17,12 @@ const minuteOf = (iso: string) => Math.floor(Date.parse(iso) / 60000);
  */
 export function mergeAgendaEvents(calendar: AgendaEvent[], own: AgendaEvent[], options: { patientOf?: (event: AgendaEvent) => number | null; attendance?: Record<string, string>; pending?: number[] } = {}): AgendaEvent[] {
   const { patientOf = event => event.patientId, attendance = {}, pending = [] } = options;
+  const waiting = new Set(pending);
   const ownById = new Map(own.map(event => [-event.id, event]));
   const closed = (event: AgendaEvent) => isClosed(attendance[event.id > 0 ? `cal:${event.id}` : `app:${-event.id}`]);
   const linkedIds = new Set(calendar.flatMap(event => event.id > 0 && event.appointmentId ? [event.appointmentId] : []));
   const real = calendar.filter(event => event.id > 0).map(event => {
-    const twin = event.appointmentId && pending.includes(event.id) ? ownById.get(event.appointmentId) : undefined;
+    const twin = event.appointmentId && waiting.has(event.id) ? ownById.get(event.appointmentId) : undefined;
     return twin ? { ...event, startAt: twin.startAt, endAt: twin.endAt } : { ...event };
   });
   // Orden de preferencia: vigentes antes que canceladas; evento enlazado, otros de Google, ficha y respaldo antiguo (id negativo).
@@ -64,16 +66,19 @@ type AgendaMarks = { confirmed: Record<number, string>; declined: number[]; sent
 /** Correo enviado y respuesta del paciente registrados en la copia de la ficha (id negativo), en la tarjeta unida. */
 export function marksForAgenda<M extends AgendaMarks>(events: AgendaEvent[], marks: M): M {
   const sent = { ...marks.sent }, declined = [...marks.declined];
+  const declinedIds = new Set(declined);
   for (const event of events) {
     if (event.id <= 0 || !event.appointmentId) continue;
     const own = -event.appointmentId;
     if (!sent[event.id] && marks.sent[own]) sent[event.id] = marks.sent[own];
-    if (marks.declined.includes(own) && !marks.confirmed[event.id] && !declined.includes(event.id)) declined.push(event.id);
+    if (declinedIds.has(own) && !marks.confirmed[event.id] && !declinedIds.has(event.id)) {
+      declined.push(event.id);
+      declinedIds.add(event.id);
+    }
   }
   return { ...marks, sent, declined };
 }
 
-const localDayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 
 /** Unifica citas equivalentes de ficha y Google, dando prioridad a la hora guardada en la ficha. */
 export function uniqueAgendaEvents(events: AgendaEvent[], attendance: Record<string, string> = {}): AgendaEvent[] {
@@ -86,7 +91,7 @@ export function uniqueAgendaEvents(events: AgendaEvent[], attendance: Record<str
     const title = normalizedAppointmentText(event.title);
     if (!title) return true;
     // Repetida es la misma hora con el mismo título: dos citas el mismo día a distinta hora son dos citas.
-    const key = `${minuteOf(event.startAt)}|${title}`, dayTitle = `${localDayOf(event.startAt)}|${title}`;
+    const key = `${minuteOf(event.startAt)}|${title}`, dayTitle = `${dateInChile(new Date(event.startAt))}|${title}`;
     // La cancelada o reagendada se oculta si ese día queda una vigente con el mismo título (vienen al final del orden).
     if (seen.has(key) || (cancelled(event) && live.has(dayTitle))) return false;
     seen.add(key);
@@ -95,8 +100,9 @@ export function uniqueAgendaEvents(events: AgendaEvent[], attendance: Record<str
   }).sort((a, b) => a.startAt.localeCompare(b.startAt));
 }
 
+const localClock = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const chileParts = (date: Date) => {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).map(p => [p.type, p.value]));
+  const parts = Object.fromEntries(localClock.formatToParts(date).map(p => [p.type, p.value]));
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
 };
 

@@ -1,5 +1,11 @@
 import {validOperation, type Operation} from "./niza-operations.ts";
 
+export const maxBatchBytes=24576,maxBatchSize=6;
+// "stalled" lo calcula el servidor si no se recibió un cierre.
+export function validClientOperation(value:unknown,now=Date.now()):value is Operation{
+  return validOperation(value,now)&&value.result!=="stalled";
+}
+
 export async function parseBatch(request:Request,now=Date.now()):Promise<Operation[]|null>{
   if(request.headers.get("origin")!==new URL(request.url).origin||
       request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return null;
@@ -12,14 +18,14 @@ export async function parseBatch(request:Request,now=Date.now()):Promise<Operati
       const {value,done}=await reader.read();
       if(done)break;
       size+=value.byteLength;
-      if(size>24576){await reader.cancel();return null;}
+      if(size>maxBatchBytes){await reader.cancel();return null;}
       chunks.push(value);
     }
     const bytes=new Uint8Array(size);
     let off=0;
     for(const chunk of chunks){bytes.set(chunk,off);off+=chunk.length;}
     const batch:unknown=JSON.parse(new TextDecoder().decode(bytes));
-    if(!Array.isArray(batch)||!batch.length||batch.length>6||!batch.every(x=>validOperation(x,now)&&x.result!=="stalled"))return null;
+    if(!Array.isArray(batch)||!batch.length||batch.length>maxBatchSize||!batch.every(x=>validClientOperation(x,now)))return null;
     return batch;
   }catch{return null;}
 }

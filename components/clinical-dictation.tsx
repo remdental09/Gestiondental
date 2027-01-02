@@ -87,7 +87,7 @@ import { procedureSessions } from "@/lib/tooth-evolution-milestones";
 import { treatmentAdvances, type PlannedLink } from "@/lib/tooth-treatments";
 import { sameDiagnosisTags, sanitizeDiagnosisTags, type EvolutionDiagnosisTag } from "@/lib/evolution-diagnoses";
 import { evolutionNotices, type EvolutionNoticeKey } from "@/lib/dictation/evolution-notices";
-import { chartStep, type ChartStep } from "@/lib/niza-review-chart";
+import { chartStep, chartWriteFailure, type ChartStep } from "@/lib/niza-review-chart";
 import { FIDELITY_LABEL, noteFidelity } from "@/lib/dictation/note-fidelity";
 import { buildFeedback, type ReviewGroup } from "@/lib/dictation/feedback";
 import { teachPersonalGlossary } from "@/lib/dictation/personal-glossary-client";
@@ -319,8 +319,9 @@ export function ClinicalDictation({
   const persist:typeof persistClinical=input=>{
     if(voiceCommitContext.current&&!voiceCommitContext.current())
       throw new Error("La propuesta ya no pertenece a esta sesión. Comprueba la ficha antes de continuar.");
-    if(!voiceOriginRef.current)return persistClinical(input);
-    if(!professionalScope||!/^[a-f0-9]{64}$/.test(professionalScope)||input.patientId!==patientId)
+    if(!voiceOriginRef.current&&input.expectedBudgetScope===undefined)return persistClinical(input);
+    if(!professionalScope||!/^[a-f0-9]{64}$/.test(professionalScope)||input.patientId!==patientId||
+       input.expectedBudgetScope!==undefined&&input.expectedBudgetScope!==professionalScope)
       throw new Error("La ficha o el espacio cambiaron. Vuelve a verificar la propuesta.");
     return persistClinical({...input,expectedBudgetScope:professionalScope});
   };
@@ -772,14 +773,19 @@ export function ClinicalDictation({
   };
 
   // Por voz se relee solo esta ficha: esperar a toda la clínica sumaba varios segundos a cada guardado (27-dic-2026).
-  const reload = async (onScopeChange?:()=>void, everything = !voiceOriginRef.current) => {
+  const reload = async (onScopeChange?:()=>void, everything = !voiceOriginRef.current,
+    expectedScope = voiceOriginRef.current ? professionalScope ?? "" : undefined) => {
     const response = await fetch(everything ? "/api/clinical" : "/api/clinical?paciente=" + patientId, { cache: "no-store" });
+    if(expectedScope!==undefined&&(response.status===401||response.status===403||response.status===409)){
+      onScopeChange?.();
+      throw new Error("Vuelve a verificar el acceso a la ficha de origen.");
+    }
     const data = await response.json() as Reload & { error?: string; viewer?:{budgetCreationScope?:string} };
-    if(voiceOriginRef.current&&(!professionalScope||data.viewer?.budgetCreationScope!==professionalScope)){
-      if(response.ok)onScopeChange?.();
+    if (!response.ok) throw new Error(data.error || "No se pudo releer la ficha.");
+    if(expectedScope!==undefined&&(!expectedScope||expectedScope!==professionalScope||data.viewer?.budgetCreationScope!==expectedScope)){
+      onScopeChange?.();
       throw new Error("Cambió el profesional o el espacio. Verifica la ficha de origen.");
     }
-    if (!response.ok) throw new Error(data.error || "No se pudo releer la ficha.");
     assertPatientLoad(data, patientId);
     return data;
   };
@@ -1412,7 +1418,8 @@ export function ClinicalDictation({
       setSaving(false);
     }
   };
-  const voiceChartRef = useRef<{evolutionId:number;items:ChartStep["items"];shown:typeof odontogram}|null>(null);
+  const voiceChartRef = useRef<{patientId:number;professionalScope:string;evolutionId:number;items:ChartStep["items"];shown:typeof odontogram}|null>(null);
+  useEffect(()=>{voiceChartRef.current=null;},[patientId,professionalScope]);
   const voicePlanRef = useRef<()=>VoiceReviewPlan>(()=>({found:false,ready:false,reviewId:"",message:"Sin revisión."}));
   const voiceSaveRef = useRef<(request:VoiceSaveRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin revisión."}));
   const getVoicePlan = (): VoiceReviewPlan => {
@@ -1532,7 +1539,8 @@ export function ClinicalDictation({
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {...reviewBlock(request,"review_commit_receipt","No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."),verified:false,verificationFailed:true};
     if(receipt.stage==="failed"||receipt.stage==="uncertain")request.audit?.(receipt.stage==="failed"?"review_commit_failed":"review_commit_uncertain","blocked");
     // Segundo paso: las piezas dictadas quedan esperando su propia pregunta, ligadas a la evolución recién guardada.
-    if(receipt.saved&&receipt.evolutionId&&next?.items.length)voiceChartRef.current={evolutionId:receipt.evolutionId,items:next.items,shown};
+    if(receipt.saved&&receipt.evolutionId&&next?.items.length&&professionalScope)
+      voiceChartRef.current={patientId,professionalScope,evolutionId:receipt.evolutionId,items:next.items,shown};
     const output={...reviewStatusOutput(receipt),...(receipt.saved&&next&&(next.question||next.needs.length)?{chartNext:{question:next.question,needs:next.needs}}:{})};
     // Guardada por voz (aunque queden avisos o cambios pendientes, que Niza ya dice desde este comprobante): la ventana se cierra
     // sola para no tapar la ficha ni el micrófono (Luis, 14-dic-2026: «Niza no sabe cerrar ventanas emergentes después de guardar»).
@@ -1545,21 +1553,30 @@ export function ClinicalDictation({
   const voiceApplyChartRef = useRef<(request:VoiceChartRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin cambios pendientes."}));
   voiceApplyChartRef.current=async request=>{
     const step=voiceChartRef.current;
-    if(!step||step.evolutionId!==request.evolutionId||!request.isCurrent())return {saved:false,verified:false,message:"Esos cambios ya no están pendientes. Relee el odontograma antes de repetir."};
-    const current=()=>request.isCurrent()&&request.canCommit();
-    let written=0;
+    if(!step||step.evolutionId!==request.evolutionId||step.patientId!==request.patientId||step.patientId!==patientId||
+       step.professionalScope!==professionalScope||!request.isCurrent())
+      return {saved:false,verified:false,blocked:true,executed:false,message:"Esos cambios ya no están pendientes. Relee el odontograma antes de repetir."};
+    // La ventana ya puede estar cerrada. Las dos lecturas y cada petición de
+    // escritura siguen ligadas a la identidad que confirmó la evolución.
+    const sameReview=()=>voiceChartRef.current===step&&request.isCurrent();
+    const current=()=>sameReview()&&request.canCommit();
+    const readChart=()=>reload(()=>{
+      if(voiceChartRef.current===step)voiceChartRef.current=null;
+    },false,step.professionalScope);
+    let writeStarted=false;
     try{
-      const fresh=await reload(undefined,false);
+      const fresh=await readChart();
       if(!current()||!fresh.notes.some(note=>note.id===step.evolutionId&&note.patientId===patientId&&note.status!=="anulada"))
         return {saved:false,verified:false,blocked:true,message:"La orden o la ficha cambió. No se marcó nada."};
       const before=fresh.toothStatuses[patientId]??odontogram;
       const result=await applyAcceptedChanges({patientId,noteId:step.evolutionId,shown:step.shown as never,chart:before as never,accepted:step.items,save:async action=>{
         if(!current())throw new Error("Se detuvo antes de marcar esta pieza.");
-        written++;
-        await persist(action as unknown as Record<string,unknown>);
+        writeStarted=true;
+        await persist({...action,expectedBudgetScope:step.professionalScope});
         return {};
       }});
-      const after=await reload(undefined,false);
+      const after=await readChart();
+      if(!sameReview())return chartWriteFailure(writeStarted,current);
       onApplied(after);
       const accepted=step.items.filter(item=>result.applied.includes(item.tooth));
       const check=verifyDictationSave({patientId,before,note:null,accepted,budgets:[]},{notes:[],budgets:[],toothStatuses:after.toothStatuses});
@@ -1567,11 +1584,11 @@ export function ClinicalDictation({
       if(done)voiceChartRef.current=null;
       const teeth=[...new Set(step.items.map(item=>item.tooth))].length;
       return {saved:done,verified:done,patientId,evolutionId:step.evolutionId,total:teeth,applied:check.ok?result.applied.length:0,...(result.pending.length?{failed:result.pending}:{}),
-        ...(!done&&written?{partial:true}:{}),
+        ...(!done&&writeStarted?{partial:true}:{}),
         message:done?"Odontograma marcado y releído, ligado a la evolución. Di en una frase qué piezas quedaron; no preguntes nada más."
           :result.pending.length?"No quedó todo marcado. Di qué pieza faltó y por qué: "+result.pending.join(" "):"No se pudo comprobar el odontograma. Reléelo antes de repetir."};
     }catch{
-      return {saved:false,verified:false,...(written?{verificationFailed:true}:{retry:true}),message:written?"No se pudo comprobar el odontograma. Reléelo antes de repetir.":"No se pudo leer la ficha. No se marcó nada."};
+      return chartWriteFailure(writeStarted,current);
     }
   };
   // Propuesta de Niza sin guardar: aunque su ventana esté oculta o cerrada, su relato ocupa el revisor.

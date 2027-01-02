@@ -1,3 +1,4 @@
+import {controlFrame} from "./fixtures/niza-resources.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {IncidentCapture,uploadIncident} from "../lib/niza-audio-capture.ts";
@@ -8,7 +9,7 @@ import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {learningReport} from "../lib/niza-learning.ts";
 import {proposals} from "../scripts/niza-triage.mjs";
 
-const frame=new Int16Array(3200).fill(400);
+const frame=controlFrame();
 const wave=recoveryWave([frame],frame.length);
 const toBytes=async blob=>new Uint8Array(await blob.arrayBuffer());
 const event=(overrides={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,platform:"ios",
@@ -172,4 +173,21 @@ test("un dictado de 25 s conserva su evidencia hasta los tres minutos de la oper
     const {info}=readRecording(await toBytes(sent[0]));
     assert.equal(info.event.result,"stalled");assert.equal(info.event.id,call.id);assert.equal(info.live,"orden larga completa");
   }finally{cap.stop();t.mock.timers.reset();}
+});
+
+test("al unir fragmentos, el límite conserva exactamente las últimas 35 s entre cuadros",async t=>{
+  const {cap,sent}=harness(t);
+  for(let i=0;i<170;i++)cap.frame(frame,true,true);
+  cap.words(1,"Sí",false);
+  cap.frame(new Int16Array(11200),false,true);
+  cap.frame(new Int16Array(3200).fill(-450),true,true);
+  cap.frame(new Int16Array(3200).fill(-450),true,true);
+  cap.words(1,"Sí, no guardes",true);
+  cap.observe(event(),1);
+  const {clips}=readRecording(await toBytes(sent[0]));
+  const samples=new Int16Array(await clips.order.arrayBuffer(),44);
+  assert.equal(samples.length,35*16000);
+  assert.equal(samples[0],400);
+  assert.equal(samples.at(-6401),0);
+  assert.equal(samples.at(-6400),-450);
 });

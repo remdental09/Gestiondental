@@ -24,17 +24,22 @@ export async function bodyHash(body: string) {
 /** Evoluciones vigentes de la ventana de revisión, con su afirmación guardada si la nota no cambió. */
 export async function recentNotesWithClaims(db: NotesDb, ownerId: string) {
   const since = new Date(Date.now() - REVIEW_WINDOW_DAYS * 86400_000).toISOString().slice(0, 10);
-  const safe = async <T,>(sql: string, ...values: unknown[]) => (await db.prepare(sql).bind(...values).all<T>().catch(() => ({ results: [] as T[] }))).results;
-  const [notes, stored] = await Promise.all([
-    safe<{ id: number; patient_id: number; clinical_date: string; body: string }>("SELECT id, patient_id, clinical_date, body FROM evolutions WHERE owner_id = ? AND status != 'anulada' AND clinical_date >= ? ORDER BY clinical_date DESC, id DESC LIMIT 80", ownerId, since),
-    safe<{ note_id: number; body_hash: string; claims: string }>("SELECT note_id, body_hash, claims FROM audit_note_claims WHERE owner_id = ?", ownerId),
-  ]);
-  const byNote = new Map(stored.map((row) => [row.note_id, row]));
-  return Promise.all(notes.map(async (note) => {
-    const row = byNote.get(note.id);
+  type Recent = { id: number; patient_id: number; clinical_date: string; body: string };
+  type Row = Recent & { body_hash: string | null; claims: string | null };
+  // Limitar antes del JOIN. La clave (owner_id, note_id) de la tabla de auditoría es única.
+  const latest = `SELECT owner_id, id, patient_id, clinical_date, body FROM evolutions
+    WHERE owner_id = ? AND status != 'anulada' AND clinical_date >= ?
+    ORDER BY clinical_date DESC, id DESC LIMIT 80`;
+  const { results } = await db.prepare(`
+    SELECT n.id, n.patient_id, n.clinical_date, n.body, a.body_hash, a.claims
+    FROM (${latest}) n
+    LEFT JOIN audit_note_claims a ON a.owner_id = n.owner_id AND a.note_id = n.id
+    ORDER BY n.clinical_date DESC, n.id DESC
+  `).bind(ownerId, since).all<Row>();
+  return Promise.all(results.map(async ({ body_hash, claims: stored, ...note }) => {
     const hash = await bodyHash(note.body);
     let claims: NoteClaim[] | null = null;
-    if (row && row.body_hash === hash) { try { claims = JSON.parse(row.claims) as NoteClaim[]; } catch { claims = null; } }
+    if (stored && body_hash === hash) { try { claims = JSON.parse(stored) as NoteClaim[]; } catch { claims = null; } }
     return { ...note, hash, claims };
   }));
 }

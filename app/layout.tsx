@@ -4,6 +4,9 @@ import { AndroidBack } from "@/components/android-back";
 import "@fontsource/fira-sans/latin-400.css";
 import "@fontsource/fira-sans/latin-500.css";
 import "@fontsource/fira-sans/latin-600.css";
+import regular from "@fontsource/fira-sans/files/fira-sans-latin-400-normal.woff2?url";
+import medium from "@fontsource/fira-sans/files/fira-sans-latin-500-normal.woff2?url";
+import semibold from "@fontsource/fira-sans/files/fira-sans-latin-600-normal.woff2?url";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -47,6 +50,10 @@ export default function RootLayout({
   return (
     <html lang="es-CL">
       <body className="antialiased">
+        {/* Descubrir las fuentes locales con el HTML, sin esperar el análisis del CSS. */}
+        {[regular, medium, semibold].map(href => (
+          <link key={href} rel="preload" as="font" type="font/woff2" crossOrigin="anonymous" href={href} />
+        ))}
         {children}
         <AndroidBack />
         {/* Si la página quedó de una versión anterior (tras una actualización) y no arrancó, se recarga sola una vez; antes se vuelve a pedir el archivo que falló sin caché, para reemplazar un 404 guardado por Safari. */}

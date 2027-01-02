@@ -1,7 +1,7 @@
 import {isEditStop} from "./niza-edit-signals.ts";
-import {libraryEvent} from "./niza-voice-library.ts";
+import {ReportQueue, operationReceipt, isTechnicalFailure, type Ack} from "./niza-report-queue.ts";
+export {ReportQueue, operationReceipt, recordingReceipts} from "./niza-report-queue.ts";
 import { CausalJournal, causalFinding, causalReasons, causalModel, type CausalModel, type CausalStage } from "./niza-causal-trace.ts";
-import { needsEvidence } from "./niza-audio-incident.ts";
 import type {AudioStage,AudioCode,AudioMeasure} from "./android-audio-guard.ts";
 import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
 import { checkedEffect } from "./niza-verification.ts";
@@ -9,29 +9,16 @@ import { VoiceTurns } from "./niza-voice-turns.ts";
 import { IntentMonitor } from "./niza-intent.ts";
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
-import { writeTools, signals, results, issues, tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
+import { writeTools, signals, results, tools, classify, cause, device, isTool, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
 import { budgetDiagnostic, budgetDiagnosticText } from "./niza-budget-diagnostic.ts";
 
 declare const __BUILD_TIME__:string;
 const endpoint="/api/live/operations";
-const key="speakdent.operations.v1";
-const maxPending=512;
-type Ack={id:string;result:Operation["result"]};
-type Delivery=boolean|Ack[];
-export const operationReceipt=(e:Operation)=>receipts.get(e);
-// Cada referencia incluida en el audio necesita su propio acuse, incluso al colgar.
-// Los acuses se asocian a los objetos originales y no a copias ni a la última llamada.
-export function recordingReceipts(main:Operation,linked:Operation[]){
-  return Promise.all([main,...linked].map(operationReceipt)).then(acks=>acks.every(ok=>ok===true));
-}
 // La cola recuperada de disco nunca hereda la cuenta activa al cambiar de profesional.
 const liveScopes=new WeakMap<Operation,string>();
-const receipts=new WeakMap<Operation,Promise<boolean>>();
-const confirm=new WeakMap<Operation,(ok:boolean)=>void>();
 export function technicalFailure(event:Operation){
-  if(!issues.includes(event.result)&&event.result!=="correction")return;
-  if(event.signal==="human_stop"||event.signal==="record_stop")return;
+  if(!isTechnicalFailure(event))return;
   const detail=event.points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic;
   const causal=causalFinding(event);
   // Un motivo específico del ejecutor tiene prioridad sobre la categoría causal genérica.
@@ -46,7 +33,7 @@ export async function withDiagnostic(output:string,event?:Operation,wait=550){
   if(!event)return output;
   const failure=technicalFailure(event);
   if(!failure)return output;
-  const receipt=receipts.get(event);
+  const receipt=operationReceipt(event);
   let timer:ReturnType<typeof setTimeout>|undefined;
   const registered=receipt&&await Promise.race([receipt,new Promise<false>(resolve=>{timer=setTimeout(()=>resolve(false),wait)})]);
   clearTimeout(timer);
@@ -62,70 +49,7 @@ export function diagnosticNotice(event:Operation,show:(message:string)=>void){
   if(!f)return;
   const title=f.action+" · "+f.outcome+". "+f.reason;
   show(title+" · Registro pendiente de confirmación.");
-  void receipts.get(event)?.then(ok=>{if(ok)show(title+" · Registrado en el Centro de Diagnóstico.");});
-}
-
-// Una entrada por UUID. Un acuse tardío del inicio nunca elimina el desenlace.
-export class ReportQueue {
-  private pending:Operation[]=[];
-  private flushing=false;
-  private retry?:ReturnType<typeof setTimeout>;
-  private delay=1500;
-  private store?:Pick<Storage,"getItem"|"setItem">;
-  private send:(batch:Operation[])=>Promise<Delivery>;
-  constructor(send:(batch:Operation[])=>Promise<Delivery>,store?:Pick<Storage,"getItem"|"setItem">){
-    this.send=send;
-    this.store=store;
-    try {
-      const saved=JSON.parse(store?.getItem(key)||"[]");
-      if(Array.isArray(saved))this.pending=saved.filter(v=>validOperation(v)).slice(-maxPending);
-    }catch{/* Una cola ilegible se descarta. */}
-    this.persist();
-  }
-  private persist(){
-    try{this.store?.setItem(key,JSON.stringify(this.pending));}catch{/* El teléfono puede denegar almacenamiento. */}
-  }
-  push(event:Operation){
-    if(!validOperation(event))return;
-    if(event.tool.startsWith("stall_")||technicalFailure(event)||needsEvidence(event)||libraryEvent(event)||event.mode!=="text"&&event.result==="running")receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
-    this.pending=[...this.pending.filter(v=>v.id!==event.id),event].slice(-maxPending);
-    this.persist();
-    void this.flush();
-  }
-  async flush(){
-    if(this.flushing)return;
-    this.flushing=true;
-    clearTimeout(this.retry);
-    this.pending=this.pending.filter(v=>validOperation(v));
-    this.persist();
-    try{
-      while(this.pending.length){
-        let batch=this.pending.slice(0,6);
-        while(batch.length>1&&new TextEncoder().encode(JSON.stringify(batch)).length>24576)batch=batch.slice(0,-1);
-        const ack=await this.send(batch);
-        if(!ack)break;
-        const accepted=ack===true?batch:batch.filter(item=>ack.some(v=>v?.id===item.id&&v.result===item.result));
-        for(const item of accepted){
-          confirm.get(item)?.(Array.isArray(ack));
-          confirm.delete(item);
-        }
-        this.pending=this.pending.filter(v=>!accepted.includes(v));
-        const missing=batch.filter(v=>!accepted.includes(v)&&this.pending.includes(v));
-        this.pending=[...this.pending.filter(v=>!missing.includes(v)),...missing];
-        this.persist();
-        if(missing.length)break;
-        this.delay=1500;
-      }
-    }catch{/* La entrega se reintenta sin ejecutar herramientas clínicas. */}
-    finally{
-      this.flushing=false;
-      if(this.pending.length){
-        this.retry=setTimeout(()=>void this.flush(),this.delay);
-        this.delay=Math.min(this.delay*2,60000);
-      }
-    }
-  }
-  stop(){clearTimeout(this.retry);}
+  void operationReceipt(event)?.then(ok=>{if(ok)show(title+" · Registrado en el Centro de Diagnóstico.");});
 }
 
 let queue:ReportQueue|undefined;

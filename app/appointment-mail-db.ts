@@ -92,50 +92,89 @@ export async function setResponse(tokenHash: string, response: "confirmed" | "de
   // Si la respuesta cambió, queda pendiente avisarle al clínico (en el UPDATE, «response» es el valor anterior).
   await db.prepare("UPDATE appointment_reminders SET notify_pending = CASE WHEN response IS ? THEN notify_pending ELSE 1 END, response = ?, responded_at = ? WHERE token_hash = ?").bind(response, response, new Date().toISOString(), tokenHash).run();
 }
-/** Citas cuyo paciente avisó que no podrá asistir (solo vale si la cita sigue a la misma hora). */
+type Reply = Pick<Reminder, "event_id" | "sent_at" | "response" | "responded_at">;
+type OwnReply = Reply & { start_at: string; day: string; time: string };
+
+// Un fallo transitorio de una lectura compartida no debe vaciar varias marcas.
+// Repetir una vez sólo la consulta fallida, nunca envíos ni escrituras.
+async function selectWithRetry<T>(select: () => Promise<T>) {
+  try { return await select(); } catch { return select(); }
+}
+
+function readOnce<T>(read: () => Promise<T>) {
+  let pending: Promise<T> | undefined;
+  return () => pending ??= read();
+}
+
+/** Una lectura por solicitud y espacio. Las consultas independientes comparten las promesas,
+ * nunca el estado entre peticiones. Cada fuente sigue pudiendo fallar por separado. */
+export function reminderRead(ownerId: string) {
+  return createReminderRead(ownerId);
+}
+
+function createReminderRead(ownerId: string, response?: "declined" | "confirmed") {
+  const database = readOnce(async () => {
+    const db = need();
+    await ensureMailTables(db);
+    return db;
+  });
+  const attendance = readOnce(() => selectWithRetry(() => loadAttendance(ownerId)));
+  const calendar = readOnce(async () => {
+    const db = await database();
+    // Los lectores de solo rechazos (por ejemplo, la agenda por box) no necesitan todos los correos.
+    const query = () => db.prepare(
+      "SELECT r.event_id, r.sent_at, r.response, r.responded_at FROM appointment_reminders r JOIN calendar_events e ON e.id = r.event_id AND e.owner_id = r.owner_id AND e.start_at = r.start_at WHERE r.owner_id = ? AND e.status = 'confirmed'"
+      + (response ? " AND r.response = ?" : "")
+    ).bind(...(response ? [ownerId, response] : [ownerId])).all<Reply>();
+    return (await selectWithRetry(query)).results;
+  });
+  const own = readOnce(async () => {
+    const db = await database();
+    const { results } = await selectWithRetry(() => db.prepare(
+      "SELECT r.event_id, r.start_at, r.sent_at, r.response, r.responded_at, a.day, a.time FROM appointment_reminders r JOIN appointments a ON a.id = -r.event_id AND a.owner_id = r.owner_id WHERE r.owner_id = ? AND r.event_id < 0"
+    ).bind(ownerId).all<OwnReply>());
+    if (!results.length) return [];
+    const statuses = await attendance();
+    return results.filter(row => chileLocalToIso(row.day, row.time) === row.start_at)
+      .map(row => ({ ...row, status: statuses[`app:${-row.event_id}`] ?? "agendada" }));
+  });
+  const ownConfirmed = readOnce(async () => Object.fromEntries((await own())
+    .filter(row => row.response === "confirmed" && row.status.startsWith("confirmada"))
+    .map(row => [row.event_id, row.responded_at ?? row.sent_at])));
+  return {
+    attendance, ownConfirmed,
+    async confirmed() {
+      const [events, native] = await Promise.all([calendar(), ownConfirmed()]);
+      return { ...Object.fromEntries(events.filter(row => row.response === "confirmed").map(row => [row.event_id, row.responded_at ?? row.sent_at])), ...native };
+    },
+    async declined() {
+      const [events, native] = await Promise.all([calendar(), own()]);
+      return [
+        ...events.filter(row => row.response === "declined").map(row => row.event_id),
+        ...native.filter(row => row.response === "declined" && (row.status === "agendada" || row.status === "notificada_email")).map(row => row.event_id),
+      ];
+    },
+    async sent() {
+      const [events, native] = await Promise.all([calendar(), own()]);
+      return Object.fromEntries([...events, ...native].map(row => [row.event_id, row.sent_at]));
+    },
+  };
+}
+
 export async function declinedEvents(ownerId: string): Promise<number[]> {
-  const db = need(); await ensureMailTables(db);
-  const { results } = await db.prepare(
-    "SELECT r.event_id AS event_id FROM appointment_reminders r JOIN calendar_events e ON e.id = r.event_id AND e.owner_id = r.owner_id AND e.start_at = r.start_at WHERE r.owner_id = ? AND r.response = 'declined' AND e.status = 'confirmed'"
-  ).bind(ownerId).all<{ event_id: number }>();
-  const own = (await ownReplies(db, ownerId)).filter(row => row.response === "declined" && (row.status === "agendada" || row.status === "notificada_email"));
-  return [...results.map(row => row.event_id), ...own.map(row => row.event_id)];
+  return createReminderRead(ownerId, "declined").declined();
 }
 
-/** Correos de confirmación ya enviados por cita (solo si la cita sigue a la misma hora): eventId → fecha de envío. */
 export async function sentReminders(ownerId: string): Promise<Record<number, string>> {
-  const db = need(); await ensureMailTables(db);
-  const { results } = await db.prepare(
-    "SELECT r.event_id AS event_id, r.sent_at AS sent_at FROM appointment_reminders r JOIN calendar_events e ON e.id = r.event_id AND e.owner_id = r.owner_id AND e.start_at = r.start_at WHERE r.owner_id = ? AND e.status = 'confirmed'"
-  ).bind(ownerId).all<{ event_id: number; sent_at: string }>();
-  return Object.fromEntries([...results, ...await ownReplies(db, ownerId)].map(row => [row.event_id, row.sent_at]));
+  return reminderRead(ownerId).sent();
 }
 
-/** Citas creadas en la aplicación (event_id negativo = -appointments.id) cuyo paciente confirmó por correo: eventId → fecha de respuesta. */
 export async function confirmedOwnByMail(ownerId: string): Promise<Record<number, string>> {
-  const db = need(); await ensureMailTables(db);
-  const rows = (await ownReplies(db, ownerId)).filter(row => row.response === "confirmed" && row.status.startsWith("confirmada"));
-  return Object.fromEntries(rows.map(row => [row.event_id, row.responded_at ?? row.sent_at]));
+  return reminderRead(ownerId).ownConfirmed();
 }
 
-/** Citas cuyo paciente confirmó con el botón del correo (eventos de Google a la misma hora y citas propias): eventId → fecha de respuesta. */
 export async function confirmedByMail(ownerId: string): Promise<Record<number, string>> {
-  const db = need(); await ensureMailTables(db);
-  const { results } = await db.prepare(
-    "SELECT r.event_id AS event_id, COALESCE(r.responded_at, r.sent_at) AS at FROM appointment_reminders r JOIN calendar_events e ON e.id = r.event_id AND e.owner_id = r.owner_id AND e.start_at = r.start_at WHERE r.owner_id = ? AND r.response = 'confirmed' AND e.status = 'confirmed'"
-  ).bind(ownerId).all<{ event_id: number; at: string }>();
-  return { ...Object.fromEntries(results.map(row => [row.event_id, row.at])), ...await confirmedOwnByMail(ownerId) };
-}
-
-/** Correos de citas propias que siguen a la misma hora, con el estado vigente de la cita. */
-async function ownReplies(db: MailDb, ownerId: string) {
-  type Row = { event_id: number; start_at: string; sent_at: string; response: string | null; responded_at: string | null; day: string; time: string };
-  const rows = await db.prepare(
-    "SELECT r.event_id AS event_id, r.start_at AS start_at, r.sent_at AS sent_at, r.response AS response, r.responded_at AS responded_at, a.day AS day, a.time AS time FROM appointment_reminders r JOIN appointments a ON a.id = -r.event_id AND a.owner_id = r.owner_id WHERE r.owner_id = ? AND r.event_id < 0"
-  ).bind(ownerId).all<Row>().then(result => result.results);
-  if (!rows.length) return [];
-  const attendance = await loadAttendance(ownerId);
-  return rows.filter(row => chileLocalToIso(row.day, row.time) === row.start_at).map(row => ({ ...row, status: attendance[`app:${-row.event_id}`] ?? "agendada" }));
+  return createReminderRead(ownerId, "confirmed").confirmed();
 }
 
 export type PendingNotice = Reminder & { notify_error: string | null };
