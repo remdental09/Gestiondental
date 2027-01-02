@@ -3,7 +3,7 @@ import { domTargetChanged, observeDomRescue } from "./live-dom-rescue.ts";
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
-import { watchWindow } from "./niza-window-proof.ts";
+import { listedDraftButton, verifyListedDraft, watchWindow } from "./niza-window-proof.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
@@ -681,6 +681,10 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   const el = found.element;
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
+  const listed=args.hover?undefined:listedDraftButton(el);
+  const draftExpected=/^(?:el )?borrador de(?:l)? presupuesto$/.test(normalizeLabel(expected(args)));
+  if(!args.hover&&draftExpected&&!listed)return {done:false,pressed:false,verified:false,
+    message:"No se identificó el botón del borrador. Usa show_budget_draft con su identificador."};
   if (blocked) return clickBlock(el,blocked);
   if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
   const outside = args.hover ? null : openOutside(el);
@@ -689,7 +693,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
     if (!await showAct(el, "click")) return { done: false, pressed: false, uiIssue:"human_stop", message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
-    if (!el.isConnected || !visible(el) || domTargetChanged(args.ref,el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
+    if (!el.isConnected || !visible(el) || listedDraftButton(el)!==listed || domTargetChanged(args.ref,el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
     const front=activeDialog();
     if(front&&!front.contains(el)&&!openPanel()?.contains(el))return {done:false,pressed:false,uiIssue:"ui_covered",message:"Otra ventana cubre el control. Revisa la ventana activa."};
     if(guardedClose(el,elementLabel(el)))return useWindowClose;
@@ -719,6 +723,12 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     if (warning && !warning.accepted) { before.watch.stop(); return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?")); }
   }
   // La comprobación va antes de leer la pantalla: lo que tardó en llegar (o el desplazamiento) queda en la vista que recibe Niza.
+  if(listed&&(!expected(args)||draftExpected)&&!tabs.blocked){
+    before.watch.stop();
+    if(interrupted())return stopped(true);
+    const proof=await verifyListedDraft(listed);
+    return interrupted()?stopped(true):proof;
+  }
   let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
   if (expected(args) || detailFdi) {
     await before.watch.quiet();

@@ -202,5 +202,9 @@
   "presupuesto-continuidad-editor",
   "presupuesto-correo-continuidad",
   "presupuesto-precio-profesional",
-  "presupuesto-correo-respuesta"
+  "presupuesto-correo-respuesta",
+  "presupuesto-orden-encadenada",
+  "presupuesto-turno-de-envio",
+  "presupuesto-borrador-visible",
+  "voz-eco-y-cierre"
 ]

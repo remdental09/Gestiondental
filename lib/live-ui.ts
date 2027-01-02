@@ -6,7 +6,7 @@ import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenPhone, spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
-import { watchWindow } from "./niza-window-proof.ts";
+import { listedDraftButton, verifyListedDraft, watchWindow } from "./niza-window-proof.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
 import { pendingVoiceConfirmation, revokeVoiceQuestion, askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
@@ -607,6 +607,7 @@ async function executeUi(name: string, args: Record<string, unknown>, approved =
     return { pressed: false, buttons: visible, message: missingButtonMessage(wanted, dialog) };
   }
   const target = buttons[match.index];
+  const listed=listedDraftButton(target.element);
   // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
   if (needsSpokenYes(target.element, target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
   // En el computador el puntero de Niza llega antes de pulsar (lib/live-showcase.ts); la comprobación de abajo va después de esa espera.
@@ -614,7 +615,7 @@ async function executeUi(name: string, args: Record<string, unknown>, approved =
     target.element.scrollIntoView({ block: "center", behavior: uiScrollBehavior() });
     if (!await showAct(target.element, "click")) return { pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
   }
-  if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]')) {
+  if (!target.element.isConnected || listedDraftButton(target.element)!==listed || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]')) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
   const front = activeDialog();
@@ -633,6 +634,7 @@ async function executeUi(name: string, args: Record<string, unknown>, approved =
 /** Pulsa el botón ya elegido y espera lo que la app muestra como resultado. */
 async function pressFound(target: { label: string; element: HTMLElement }, dialog: HTMLElement | undefined, args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
   const toggle = watchToggle(target.element);
+  const listed=listedDraftButton(target.element);
   const closed = dialog?.contains(target.element) && (target.element.matches(DIALOG_CLOSE) || isCloseLabel(target.label)) ? watchWindow(dialog) : undefined;
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
@@ -641,6 +643,7 @@ async function pressFound(target: { label: string; element: HTMLElement }, dialo
   // Si la app abrió su propia ventana de advertencia, se resuelve por voz: con el «sí» se acepta, sin él se cierra y se pregunta.
   const warning = await settleAlertDialog(dialogsBefore, approved, likelyAsks(target.label) ? 1200 : 300);
   if (warning && !warning.accepted) return askVoiceConfirmation("press_button", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?"));
+  if(listed)return verifyListedDraft(listed);
   // Un clic solo inicia el flujo asíncrono: espera el resultado que muestra la aplicación.
   if (/^(reenviar|enviar) (correo|confirmacion|a )/.test(normalizeLabel(target.label))) {
     for (let attempt = 0; attempt < 40; attempt++) {
