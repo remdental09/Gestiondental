@@ -135,16 +135,34 @@ export async function closeAnswers(ownerId: string, appId: number | null, eventI
  */
 export async function loadWhatsAppAnswers(ownerId: string): Promise<{ confirmed: Record<number, string>; declined: number[]; /** Cuándo confirmó por WhatsApp, también en los eventos de Google (solo para saber el canal más reciente). */ confirmedAt: Record<number, string> }> {
   const db = await ensure();
-  type Row = { response: string; responded_at: string; start_at: string; app_id: number | null; event_id: number | null };
-  const rows = (await db.prepare("SELECT response, responded_at, start_at, app_id, event_id FROM appointment_whatsapp_links WHERE owner_id = ? AND response IS NOT NULL AND handled_at IS NULL ORDER BY responded_at DESC LIMIT 400").bind(ownerId).all<Row>()).results;
+  type Row = {
+    response: string; responded_at: string; start_at: string; app_id: number | null; event_id: number | null;
+    day: string | null; time: string | null; event_start: string | null;
+  };
+  // Limitar los enlaces antes de buscar sus citas. Un vínculo obsoleto no debe ocultar la otra copia.
+  const read = async (withCalendar: boolean) => db.prepare(`
+    SELECT l.response, l.responded_at, l.start_at, l.app_id, l.event_id, a.day, a.time,
+           ${withCalendar ? "e.start_at" : "NULL"} AS event_start
+    FROM (
+      SELECT owner_id, response, responded_at, start_at, app_id, event_id
+      FROM appointment_whatsapp_links
+      WHERE owner_id = ? AND response IS NOT NULL AND handled_at IS NULL
+      ORDER BY responded_at DESC LIMIT 400
+    ) l
+    LEFT JOIN appointments a ON a.id = l.app_id AND a.owner_id = l.owner_id
+    ${withCalendar ? "LEFT JOIN calendar_events e ON e.id = l.event_id AND e.owner_id = l.owner_id" : ""}
+    ORDER BY l.responded_at DESC
+  `).bind(ownerId).all<Row>();
+  const { results: rows } = await read(true).catch(error => {
+    if (error instanceof Error && /no such table: (?:main\.)?calendar_events\b/i.test(error.message)) return read(false);
+    // Un fallo transitorio del cruce no debe ocultar la respuesta de la ficha.
+    return read(true);
+  });
   const confirmed: Record<number, string> = {}, confirmedAt: Record<number, string> = {}, declined: number[] = [];
-  if (!rows.length) return { confirmed, declined, confirmedAt };
-  const apps = new Map((await db.prepare("SELECT a.id AS id, a.day AS day, a.time AS time FROM appointments a JOIN appointment_whatsapp_links l ON l.app_id = a.id AND l.owner_id = a.owner_id WHERE l.owner_id = ? AND l.response IS NOT NULL AND l.handled_at IS NULL").bind(ownerId).all<{ id: number; day: string; time: string }>()).results.map(a => [a.id, chileLocalToIso(a.day, a.time)]));
-  const events = new Map((await db.prepare("SELECT e.id AS id, e.start_at AS start_at FROM calendar_events e JOIN appointment_whatsapp_links l ON l.event_id = e.id AND l.owner_id = e.owner_id WHERE l.owner_id = ? AND l.response IS NOT NULL AND l.handled_at IS NULL").bind(ownerId).all<{ id: number; start_at: string }>().catch(() => ({ results: [] as Array<{ id: number; start_at: string }> }))).results.map(e => [e.id, e.start_at]));
   for (const row of rows) {
     const ids: number[] = [];
-    if (row.app_id && sameMinute(apps.get(row.app_id) ?? null, row.start_at)) ids.push(-row.app_id);
-    if (row.event_id && sameMinute(events.get(row.event_id) ?? null, row.start_at)) ids.push(row.event_id);
+    if (row.app_id && row.day && row.time && sameMinute(chileLocalToIso(row.day, row.time), row.start_at)) ids.push(-row.app_id);
+    if (row.event_id && sameMinute(row.event_start, row.start_at)) ids.push(row.event_id);
     for (const id of ids) {
       // Los eventos de Google confirmados ya se guardan como confirmación normal; aquí solo faltan las citas de la ficha.
       if (row.response === "declined") declined.push(id);

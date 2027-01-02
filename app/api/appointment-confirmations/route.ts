@@ -6,8 +6,7 @@ import { ANSWER_TOKEN } from "@/lib/enlace-confirmacion";
 import { chileLocalToIso } from "@/lib/appointment-events";
 import { loadConfirmations, setConfirmation } from "@/app/appointment-confirmations-db";
 import { loadHints } from "@/app/calendar-hints-db";
-import { confirmedByMail, confirmedOwnByMail, declinedEvents, sentReminders } from "@/app/appointment-mail-db";
-import { loadAttendance } from "@/app/attendance-db";
+import { reminderRead } from "@/app/appointment-mail-db";
 import { confirmationVia } from "@/lib/confirmation-channel";
 
 export const runtime = "edge";
@@ -18,14 +17,27 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   try {
-    const whatsapp = await loadWhatsAppAnswers(user.userId).catch(() => ({ confirmed: {} as Record<number, string>, declined: [] as number[], confirmedAt: {} as Record<number, string> }));
-    const declined = [...new Set([...await declinedEvents(user.userId).catch(() => [] as number[]), ...whatsapp.declined])];
-    const ownByMail = await confirmedOwnByMail(user.userId).catch(() => ({}));
-    const confirmed = { ...await loadConfirmations(user.userId), ...ownByMail, ...whatsapp.confirmed };
-    const via = confirmationVia({ confirmed, byMail: await confirmedByMail(user.userId).catch(() => ({})), byWhatsApp: whatsapp.confirmedAt, attendance: await loadAttendance(user.userId).catch(() => ({})) });
-    return json({ confirmed, via, hints: await loadHints(user.userId).catch(() => ({})), declined, sent: await sentReminders(user.userId).catch(() => ({})) });
+    const ownerId = user.userId;
+    // Al fallar una fuente de marcas, conservar la última lectura en el cliente.
+    // Devolver mapas parciales con HTTP 200 desmarcaría las citas en pantalla.
+    const mail = reminderRead(ownerId);
+    const [whatsapp, calendar, ownByMail, byMail, mailDeclined, sent, hints, attendance] = await Promise.all([
+      loadWhatsAppAnswers(ownerId),
+      loadConfirmations(ownerId),
+      mail.ownConfirmed(),
+      mail.confirmed(),
+      mail.declined(),
+      mail.sent(),
+      loadHints(ownerId).catch(() => ({})),
+      mail.attendance(),
+    ]);
+    const declined = [...new Set([...mailDeclined, ...whatsapp.declined])];
+    // Para Google manda la marca vigente, incluso si el equipo desmarcó una respuesta por correo.
+    const confirmed = { ...calendar, ...ownByMail, ...whatsapp.confirmed };
+    const via = confirmationVia({ confirmed, byMail, byWhatsApp: whatsapp.confirmedAt, attendance });
+    return json({ confirmed, via, hints, declined, sent });
   }
-  catch { return json({ error: "No se pudieron leer las confirmaciones." }, 500); }
+  catch { return json({ error: "No se pudieron leer las confirmaciones." }, 503); }
 }
 
 export async function PUT(request: Request) {
