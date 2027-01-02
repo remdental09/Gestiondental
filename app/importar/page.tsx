@@ -43,16 +43,21 @@ export default function Importar() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: confirmed ? "importDriveRecords" : "previewDriveRecords", records }),
       });
-      const result: { error?: string; preview?: Preview[]; result?: ImportCounts } = await response.json().catch(() => {
+      const body: unknown = await response.json().catch(() => {
         throw new Error(confirmed ? "No se pudo verificar la importación. Revisa las fichas antes de reintentar."
           : "No se recibió una vista previa válida. Vuelve a revisar el archivo.");
       });
+      if (!body || typeof body !== "object") throw new Error("No se recibió un resultado válido.");
+      const result = body as { error?: string; preview?: Preview[]; result?: ImportCounts };
       if (!response.ok) throw new Error(result.error || "No se pudo completar la operación.");
       if (!confirmed) {
-        if (!Array.isArray(result.preview)) throw new Error("El servidor no devolvió una vista previa válida.");
+        if (!Array.isArray(result.preview) || result.preview.some(row => !row || typeof row.name !== "string" ||
+          typeof row.patientAlreadyLinked !== "boolean" ||
+          ![row.notesToCreate, row.notesAlreadyPresent, row.sameNameMatches].every(n => Number.isSafeInteger(n) && n >= 0))) throw new Error("El servidor no devolvió una vista previa válida.");
         setPreview(result.preview); return;
       }
-      if (!result.result) throw new Error("No se recibió la confirmación de la importación. Revisa las fichas antes de reintentar.");
+      if (!result.result || ![result.result.patientsCreated, result.result.patientsExisting,
+        result.result.notesCreated, result.result.notesExisting].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("No se recibió la confirmación de la importación. Revisa las fichas antes de reintentar.");
       const counts = result.result;
       setMessage(`Importación verificada: ${counts.patientsCreated} pacientes y ${counts.notesCreated} evoluciones incorporadas. ${counts.patientsExisting} pacientes y ${counts.notesExisting} evoluciones ya estaban presentes.`);
       setPayload(""); setFileName(""); setPreview(null);

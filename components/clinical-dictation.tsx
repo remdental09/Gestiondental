@@ -87,7 +87,7 @@ import { procedureSessions } from "@/lib/tooth-evolution-milestones";
 import { treatmentAdvances, type PlannedLink } from "@/lib/tooth-treatments";
 import { sameDiagnosisTags, sanitizeDiagnosisTags, type EvolutionDiagnosisTag } from "@/lib/evolution-diagnoses";
 import { evolutionNotices, type EvolutionNoticeKey } from "@/lib/dictation/evolution-notices";
-import { chartStep, type ChartStep } from "@/lib/niza-review-chart";
+import { chartStep, chartWriteFailure, type ChartStep } from "@/lib/niza-review-chart";
 import { FIDELITY_LABEL, noteFidelity } from "@/lib/dictation/note-fidelity";
 import { buildFeedback, type ReviewGroup } from "@/lib/dictation/feedback";
 import { teachPersonalGlossary } from "@/lib/dictation/personal-glossary-client";
@@ -1547,7 +1547,7 @@ export function ClinicalDictation({
     const step=voiceChartRef.current;
     if(!step||step.evolutionId!==request.evolutionId||!request.isCurrent())return {saved:false,verified:false,message:"Esos cambios ya no están pendientes. Relee el odontograma antes de repetir."};
     const current=()=>request.isCurrent()&&request.canCommit();
-    let written=0;
+    let writeStarted=false;
     try{
       const fresh=await reload(undefined,false);
       if(!current()||!fresh.notes.some(note=>note.id===step.evolutionId&&note.patientId===patientId&&note.status!=="anulada"))
@@ -1555,7 +1555,7 @@ export function ClinicalDictation({
       const before=fresh.toothStatuses[patientId]??odontogram;
       const result=await applyAcceptedChanges({patientId,noteId:step.evolutionId,shown:step.shown as never,chart:before as never,accepted:step.items,save:async action=>{
         if(!current())throw new Error("Se detuvo antes de marcar esta pieza.");
-        written++;
+        writeStarted=true;
         await persist(action as unknown as Record<string,unknown>);
         return {};
       }});
@@ -1567,11 +1567,11 @@ export function ClinicalDictation({
       if(done)voiceChartRef.current=null;
       const teeth=[...new Set(step.items.map(item=>item.tooth))].length;
       return {saved:done,verified:done,patientId,evolutionId:step.evolutionId,total:teeth,applied:check.ok?result.applied.length:0,...(result.pending.length?{failed:result.pending}:{}),
-        ...(!done&&written?{partial:true}:{}),
+        ...(!done&&writeStarted?{partial:true}:{}),
         message:done?"Odontograma marcado y releído, ligado a la evolución. Di en una frase qué piezas quedaron; no preguntes nada más."
           :result.pending.length?"No quedó todo marcado. Di qué pieza faltó y por qué: "+result.pending.join(" "):"No se pudo comprobar el odontograma. Reléelo antes de repetir."};
     }catch{
-      return {saved:false,verified:false,...(written?{verificationFailed:true}:{retry:true}),message:written?"No se pudo comprobar el odontograma. Reléelo antes de repetir.":"No se pudo leer la ficha. No se marcó nada."};
+      return chartWriteFailure(writeStarted,current);
     }
   };
   // Propuesta de Niza sin guardar: aunque su ventana esté oculta o cerrada, su relato ocupa el revisor.

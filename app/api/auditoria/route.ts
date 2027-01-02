@@ -44,7 +44,7 @@ export async function GET(request: Request) {
   if (!db) return json({ error: "Base de datos no disponible." }, 503);
   const owner = user.userId;
   const only = Number(new URL(request.url).searchParams.get("patientId"));
-  const safe = async <T,>(sql: string, ...values: unknown[]) => (await db.prepare(sql).bind(...values).all<T>().catch(() => ({ results: [] as T[] }))).results;
+  const readRows = async <T,>(sql: string, ...values: unknown[]) => (await db.prepare(sql).bind(...values).all<T>()).results;
   try {
     await Promise.all([ensureTable(db), ensureNoteTable(db)]);
     const single = Number.isSafeInteger(only) && only > 0;
@@ -52,12 +52,12 @@ export async function GET(request: Request) {
     const args = single ? [owner, only] : [owner];
     const since = new Date(Date.now() - 60 * 86400_000).toISOString().slice(0, 10);
     const [patients, charts, budgets, notes, decisions, reviewed] = await Promise.all([
-      safe<{ id: number; name: string }>("SELECT id, name FROM patients WHERE owner_id = ?" + (single ? " AND id = ?" : ""), ...args),
-      safe<{ patient_id: number; data: string }>("SELECT patient_id, data FROM tooth_statuses WHERE owner_id = ?" + scope, ...args),
-      safe<{ id: number; patient_id: number; title: string; items: string }>("SELECT id, patient_id, title, items FROM budgets WHERE owner_id = ?" + scope, ...args),
-      safe<{ id: number; patient_id: number; clinical_date: string; body: string; status: string }>("SELECT id, patient_id, clinical_date, body, status FROM evolutions WHERE owner_id = ?" + scope + " AND clinical_date >= ?", ...args, since),
+      readRows<{ id: number; name: string }>("SELECT id, name FROM patients WHERE owner_id = ?" + (single ? " AND id = ?" : ""), ...args),
+      readRows<{ patient_id: number; data: string }>("SELECT patient_id, data FROM tooth_statuses WHERE owner_id = ?" + scope, ...args),
+      readRows<{ id: number; patient_id: number; title: string; items: string }>("SELECT id, patient_id, title, items FROM budgets WHERE owner_id = ?" + scope, ...args),
+      readRows<{ id: number; patient_id: number; clinical_date: string; body: string; status: string }>("SELECT id, patient_id, clinical_date, body, status FROM evolutions WHERE owner_id = ?" + scope + " AND clinical_date >= ?", ...args, since),
       // Precisión y pendientes siempre cubren el espacio completo, incluso en modo individual.
-      safe<{ finding_key: string; decision: string }>("SELECT finding_key, decision FROM audit_decisions WHERE owner_id = ?", owner),
+      readRows<{ finding_key: string; decision: string }>("SELECT finding_key, decision FROM audit_decisions WHERE owner_id = ?", owner),
       recentNotesWithClaims(db, owner),
     ]);
     const patientById = new Map(patients.map(row => [row.id, row]));
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
     const real = decisions.filter((row) => row.decision === "real").length, falsa = decisions.filter((row) => row.decision === "falsa").length;
     return json({ findings: findings.filter((item) => item.decision !== "falsa"), abiertas: findings.filter((item) => item.decision === "abierta").length, real, falsa, precision: real + falsa ? real / (real + falsa) : null, iaDisponible: noteReviewAvailable(), pendientesIA: reviewed.filter((note) => note.claims === null).length, titular: Boolean(config.CLINIC_OWNER_ID?.trim() && config.CLINIC_OWNER_ID.trim() === owner), casos: CASES.length });
   } catch {
-    return json({ error: "No se pudo revisar la ficha." }, 500);
+    return json({ error: "No se pudo revisar la ficha." }, 503);
   }
 }
 

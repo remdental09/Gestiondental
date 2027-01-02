@@ -1,3 +1,4 @@
+import { calendarPreview } from "@/lib/calendar-preview";
 import { budgetView, paymentView, paymentScheduleAllocationView, schedulesByBudget } from "./financial-views";
 import { isFdiTooth } from "@/lib/tooth-numbering";
 import { sameClinicalValue } from "@/lib/clinical-value";
@@ -6,7 +7,7 @@ import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
 import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
 import { emailFromInput } from "@/lib/spoken-email";
-import { loadRecordRows } from "./record-queries";
+import { loadRecordRows, onMissingTable } from "./record-queries";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -45,7 +46,7 @@ import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { icd10For } from "@/lib/icd10";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
-import { BUDGET_PAYMENT_INSERT_SQL, BUDGET_PAYMENT_ALLOCATION_SQL, BUDGET_SCHEDULE_ALLOCATION_SQL, BUDGET_SCHEDULE_GUARD_SQL } from "@/lib/budget-payment-atomic";
+import { BUDGET_PAYMENT_INSERT_SQL, BUDGET_PAYMENT_ALLOCATION_SQL, BUDGET_SCHEDULE_ALLOCATION_SQL, BUDGET_SCHEDULE_GUARD_SQL, BUDGET_SCHEDULE_READBACK_SQL } from "@/lib/budget-payment-atomic";
 import { PAYMENT_ALLOCATIONS_DDL, PAYMENT_ALLOCATIONS_INDEX, sanitizeAllocations, type Allocation } from "@/lib/payment-allocation";
 import { buildPaymentInstallments, distributePaymentAcrossPlan, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleAllocation, type PaymentScheduleFrequency, type PaymentScheduleInstallment } from "@/lib/payment-schedule";
 import type { OdontogramData, OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
@@ -326,13 +327,13 @@ async function patientLoad(viewer: ChatGPTUser, patientId: number) {
   const ownerId = viewer.userId, personalId = personalIdOf(viewer), spaceRole = spaceRoleOf(viewer), db = getDb();
   const authorDb = teamDb();
   const rawDb = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
-  const linked = <T,>(sql: string) => rawDb ? rawDb.prepare(sql).bind(ownerId, ownerId, patientId).all<T>().then(r => r.results).catch(() => [] as T[]) : Promise.resolve([] as T[]);
+  const linked = <T,>(sql: string) => rawDb ? rawDb.prepare(sql).bind(ownerId, ownerId, patientId).all<T>().then(r => r.results) : Promise.resolve([] as T[]);
   const [records, authors, budgetAuthorMap, allocations, pieces, budgetCreationScope] = await Promise.all([
     loadRecordRows(db, ownerId, spaceRole, patientId),
-    authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId, patientId).catch(() => new Map()) : new Map(),
-    authorDb ? budgetAuthorsOf(authorDb, ownerId, patientId).catch(() => new Map()) : new Map(),
-    linked<AllocationRow>("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? AND payment_id IN (SELECT id FROM payments WHERE owner_id = ? AND patient_id = ?) ORDER BY id"),
-    spaceRole === "recepcion" ? [] : linked<PieceRow>("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ? AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)"),
+    authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId, patientId) : new Map(),
+    authorDb ? budgetAuthorsOf(authorDb, ownerId, patientId) : new Map(),
+    linked<AllocationRow>("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? AND payment_id IN (SELECT id FROM payments WHERE owner_id = ? AND patient_id = ?) ORDER BY id").catch(onMissingTable([], "payment_allocations", "payments")),
+    spaceRole === "recepcion" ? [] : linked<PieceRow>("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ? AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)").catch(onMissingTable([], "evolution_pieces")),
     budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId, personalId]))),
   ]);
   const { ps, as } = records;
@@ -379,36 +380,37 @@ export async function GET(request?: Request) {
     // Registro de ingresos para el panel del desarrollador; si falla, la ficha carga igual.
     const touchP = touchAppUser(personalId, viewer?.email || "", viewer?.fullName || "").catch(() => undefined);
     const authorDb = teamDb();
-    const authorsP = authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId).catch(() => new Map()) : Promise.resolve(new Map());
-    const budgetAuthorsP = authorDb ? budgetAuthorsOf(authorDb, ownerId).catch(() => new Map()) : Promise.resolve(new Map());
-    const addressesP = loadAddresses(ownerId);
-    const profilesP = loadProfiles(ownerId);
+    const authorsP = authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId) : Promise.resolve(new Map());
+    const budgetAuthorsP = authorDb ? budgetAuthorsOf(authorDb, ownerId) : Promise.resolve(new Map());
+    const addressesP = loadAddresses(ownerId, true);
+    const profilesP = loadProfiles(ownerId, true);
     const rawDb = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
     const allocationRowsP = rawDb
-      ? rawDb.prepare("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? ORDER BY id").bind(ownerId).all<{ payment_id: number; item_index: number; item_label: string; amount: number }>().catch(() => ({ results: [] as { payment_id: number; item_index: number; item_label: string; amount: number }[] }))
-      : Promise.resolve({ results: [] as { payment_id: number; item_index: number; item_label: string; amount: number }[] });
+      ? rawDb.prepare("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? ORDER BY id").bind(ownerId).all<AllocationRow>().catch(onMissingTable({ results: [] }, "payment_allocations"))
+      : Promise.resolve({ results: [] as AllocationRow[] });
     const pieceRowsP = rawDb && spaceRole !== "recepcion"
-      ? rawDb.prepare("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ?").bind(ownerId).all<{ evolution_id: number; pieces: string }>().catch(() => ({ results: [] as { evolution_id: number; pieces: string }[] }))
-      : Promise.resolve({ results: [] as { evolution_id: number; pieces: string }[] });
+      ? rawDb.prepare("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ?").bind(ownerId).all<PieceRow>().catch(onMissingTable({ results: [] }, "evolution_pieces"))
+      : Promise.resolve({ results: [] as PieceRow[] });
     // Cuentas de Calendar conectadas: sin ellas (tabla aún inexistente) el aviso se calcula solo con las citas.
     const calendarAccountsP = rawDb
-      ? rawDb.prepare(CALENDAR_SYNC_STATE_SQL).bind(ownerId).all<CalendarSyncState>().then(r => r.results).catch(() => null)
+      ? rawDb.prepare(CALENDAR_SYNC_STATE_SQL).bind(ownerId).all<CalendarSyncState>().then(r => r.results).catch(onMissingTable(null, "google_calendar_connections"))
       : Promise.resolve(null);
-    // Ida y vuelta con Google: duración real, citas sin paciente y marcas «pendiente de sincronizar» (si falla, la agenda carga igual).
-    const agendaSyncP = import("@/app/calendar-two-way").then(m => m.agendaSyncFlags(ownerId)).catch(() => ({ minutes: {} as Record<number, number>, needsPatient: [] as number[], pendingAppointments: [] as number[], pendingEvents: [] as number[], links: {} as Record<number, number> }));
+    // Ida y vuelta con Google: duración real, citas sin paciente y marcas «pendiente de sincronizar».
+    const agendaSyncP = import("@/app/calendar-two-way").then(m => m.agendaSyncFlags(ownerId));
     // Evoluciones importadas con el JSON del editor de otra plataforma: se limpian en la base antes de leerlas (si falla, la ficha carga igual).
-    await Promise.all([purgeP, repairImportedNotes(ownerId).catch(() => 0)]);
+    const maintenance = Promise.all([purgeP, repairImportedNotes(ownerId).catch(() => 0)]);
     const [records, imgs, ces, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
-      loadRecordRows(db, ownerId, spaceRole),
+      maintenance.then(() => loadRecordRows(db, ownerId, spaceRole)),
       spaceRole === "recepcion" ? [] : db.select().from(clinicalImages).where(eq(clinicalImages.ownerId, ownerId)).orderBy(desc(clinicalImages.id)),
       db.select().from(calendarEvents).where(eq(calendarEvents.ownerId, ownerId)).orderBy(calendarEvents.startAt),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
-      db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
+      db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(onMissingTable([], "patient_intake_links")),
       db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, extra: patientIntakeLinks.submittedExtra, receivedAt: patientIntakeLinks.usedAt })
         .from(patientIntakeLinks)
         .where(and(eq(patientIntakeLinks.ownerId, ownerId), isNull(patientIntakeLinks.patientId), isNotNull(patientIntakeLinks.usedAt), isNotNull(patientIntakeLinks.submittedName)))
         .orderBy(desc(patientIntakeLinks.usedAt))
-        .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; extra: string | null; receivedAt: string | null }[]),
+        .catch(onMissingTable([], "patient_intake_links")),
+      calendarAccountsP,
     ]);
     const { ps, as } = records;
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
@@ -472,36 +474,27 @@ async function handlePost(input: Record<string, unknown>, actor: ChatGPTUser) {
       if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen no coincide. Actualiza la ficha antes de guardar.",409);
     }
     if (action === "importCalendarEvents") {
-      const raw = input.events;
-      const calendarId = string(input.calendarId, 512);
-      if (!calendarId || !Array.isArray(raw) || raw.length < 1 || raw.length > 250) return error("Lote de calendario inválido.");
-      const parsed: Array<{eventId:string;title:string;startAt:string;endAt:string;htmlLink:string|null;status:string}> = [];
-      const ids = new Set<string>();
-      for (const item of raw) {
-        if (!item || typeof item !== "object" || Array.isArray(item)) return error("Evento inválido.");
-        const e = item as Record<string,unknown>;
-        const eventId=string(e.eventId,512), title=string(e.title,500), start=string(e.startAt,64), end=string(e.endAt,64), link=string(e.htmlLink,2000), status=string(e.status,20)||"confirmed";
-        const validTime=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-        const startDate=new Date(start), endDate=new Date(end);
-        let validLink=true;
-        if (link) { try { const u=new URL(link); validLink=u.protocol==="https:"&&["www.google.com","calendar.google.com"].includes(u.hostname); } catch { validLink=false; } }
-        if (!eventId || ids.has(eventId) || !title || !validTime.test(start) || !validTime.test(end) || !Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || startDate>=endDate || !["confirmed","cancelled"].includes(status) || !validLink) return error("Revisa ID, fechas, estado o enlace del evento.");
-        ids.add(eventId);
-        parsed.push({eventId,title,startAt:startDate.toISOString(),endAt:endDate.toISOString(),htmlLink:link||null,status});
-      }
+      let batch: ReturnType<typeof calendarPreview>;
+      try { batch = calendarPreview(input); }
+      catch (cause) { return error(cause instanceof Error ? cause.message : "Lote de calendario inválido."); }
+      const { calendarId, events: parsed } = batch;
+      const ids = parsed.map(event => event.eventId);
       // Validar el lote completo antes de escribir. Si falla una fila, D1 revierte el lote.
       const importedAt = now();
-      const writes = parsed.map(({ eventId, ...event }) => db.insert(calendarEvents).values({
-        ownerId, calendarId, googleEventId: eventId, ...event, sourceTimeZone: "America/Santiago", allDay: false, importedAt,
-      }).onConflictDoUpdate({
-        target: [calendarEvents.ownerId, calendarEvents.calendarId, calendarEvents.googleEventId],
-        set: { ...event, importedAt },
-      }));
+      const writes = parsed.map(({ eventId, ...event }) => {
+        const values = { ...event, htmlLink: event.htmlLink ?? null, sourceTimeZone: "America/Santiago", allDay: false, importedAt };
+        return db.insert(calendarEvents).values({ ownerId, calendarId, googleEventId: eventId, ...values })
+          .onConflictDoUpdate({
+            target: [calendarEvents.ownerId, calendarEvents.calendarId, calendarEvents.googleEventId],
+            set: values,
+          });
+      });
       await db.batch([writes[0], ...writes.slice(1)]);
       // Un parámetro JSON permite releer hasta 250 claves sin exceder el límite de variables de D1.
       const saved = await db.select({
         id: calendarEvents.googleEventId, title: calendarEvents.title, startAt: calendarEvents.startAt,
         endAt: calendarEvents.endAt, status: calendarEvents.status, htmlLink: calendarEvents.htmlLink,
+        allDay: calendarEvents.allDay, sourceTimeZone: calendarEvents.sourceTimeZone,
       }).from(calendarEvents).where(and(
         eq(calendarEvents.ownerId, ownerId), eq(calendarEvents.calendarId, calendarId),
         sql`${calendarEvents.googleEventId} IN (SELECT value FROM json_each(${JSON.stringify([...ids])}))`,
@@ -510,7 +503,8 @@ async function handlePost(input: Record<string, unknown>, actor: ChatGPTUser) {
       for (const event of parsed) {
         const row = byId.get(event.eventId);
         if (!row || row.title !== event.title || row.startAt !== event.startAt || row.endAt !== event.endAt ||
-          row.status !== event.status || row.htmlLink !== event.htmlLink) return error("No se pudo verificar la importación.", 503);
+          row.allDay || row.sourceTimeZone !== "America/Santiago" ||
+          row.status !== event.status || row.htmlLink !== (event.htmlLink ?? null)) return error("No se pudo verificar la importación.", 503);
       }
       return Response.json({ imported: true, count: parsed.length });
     }
@@ -1497,17 +1491,22 @@ async function handlePost(input: Record<string, unknown>, actor: ChatGPTUser) {
         raw.prepare("UPDATE payment_schedules SET status = 'replaced' WHERE owner_id = ? AND patient_id = ? AND budget_id = ? AND status = 'active'").bind(ownerId, patientId, budgetId),
         raw.prepare("INSERT INTO payment_schedules (id, owner_id, patient_id, budget_id, total_amount, installment_count, frequency, first_due_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)").bind(scheduleId, ownerId, patientId, budgetId, balance, installmentCount, frequency, firstDueOn, createdAt),
         ...installmentRows.map(row => raw.prepare("INSERT INTO payment_schedule_installments (id, owner_id, schedule_id, patient_id, budget_id, number, amount, due_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(row.id, ownerId, scheduleId, patientId, budgetId, row.number, row.amount, row.dueOn, createdAt)),
+        raw.prepare(BUDGET_SCHEDULE_READBACK_SQL).bind(ownerId, patientId, budgetId, scheduleId, balance,
+          installmentCount, frequency, firstDueOn, createdAt, JSON.stringify(installmentRows)),
       ];
-      try { await raw.batch(statements); }
-      catch (e) {
-        if (String(e).includes("integer overflow")) return error("El presupuesto, los abonos o el plan de cuotas cambiaron durante el guardado. Actualiza la ficha y revisa el saldo.",409);
+      let paymentSchedule: PaymentSchedule;
+      try {
+        const results = await raw.batch(statements);
+        const readback = results.at(-1) as { results?: {receipt: string}[] } | undefined;
+        const receipt = readback?.results?.[0]?.receipt;
+        if (!receipt) throw new Error("Sin comprobante de cuotas");
+        paymentSchedule = JSON.parse(receipt);
+        if (paymentSchedule.id !== scheduleId || paymentSchedule.installments.length !== installmentCount)
+          throw new Error("Comprobante de cuotas incompleto");
+      } catch (e) {
+        if (String(e).includes("integer overflow")) return error("El presupuesto, los abonos o las cuotas no coinciden con la vista previa. Actualiza la ficha antes de continuar.",409);
         return error("No se pudo verificar el guardado del plan de cuotas. Actualiza la ficha antes de reintentar.",503);
       }
-      const paymentSchedule: PaymentSchedule = {
-        id: scheduleId, patientId, budgetId, totalAmount: balance, installmentCount, frequency,
-        firstDueOn, status: "active", createdAt,
-        installments: installmentRows.map(row => ({ id: row.id, scheduleId, number: row.number, amount: row.amount, dueOn: row.dueOn })),
-      };
       return Response.json({ paymentSchedule }, { status: 201 });
     }
     if (action === "addPayment") {

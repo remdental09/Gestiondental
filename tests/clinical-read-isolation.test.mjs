@@ -59,6 +59,8 @@ test("lectura clínica y permisos con D1 local", async t => {
       const event = { eventId: "5", title: "Cita", startAt: "2026-11-12T18:00:00.000Z", endAt: "2026-11-12T18:30:00.000Z", status: "confirmed" };
       const send = events => post({ action: "importCalendarEvents", calendarId: "cal", events });
       assert.equal((await send([event, event])).status, 400);
+      assert.equal((await send([{ ...event, eventId: event.eventId.repeat(513) }])).status, 400);
+      assert.equal((await send([{ ...event, startAt: "2026-02-30T18:00:00Z" }])).status, 400);
       await db.prepare(`CREATE TRIGGER reject_second BEFORE INSERT ON calendar_events
         WHEN new.google_event_id='99' BEGIN SELECT RAISE(ABORT, 'test'); END`).run();
       try {
@@ -68,11 +70,14 @@ test("lectura clínica y permisos con D1 local", async t => {
         await db.prepare("DROP TRIGGER reject_second").run();
       }
       for (const status of ["confirmed", "cancelled"]) {
-        const result = await send([{ ...event, status }]);
+        if (status === "cancelled") {
+          await db.prepare("UPDATE calendar_events SET all_day=1, source_time_zone='UTC' WHERE owner_id=?").bind(actor.userId).run();
+        }
+        const result = await send([{ ...event, status: " " + status + " " }]);
         assert.equal(result.status, 200);
         assert.deepEqual(result.body, { imported: true, count: 1 });
-        const { results } = await db.prepare("SELECT status FROM calendar_events WHERE owner_id = ?").bind(actor.userId).all();
-        assert.deepEqual(results, [{ status }]);
+        const { results } = await db.prepare("SELECT status, all_day, source_time_zone FROM calendar_events WHERE owner_id = ?").bind(actor.userId).all();
+        assert.deepEqual(results, [{ status, all_day: 0, source_time_zone: "America/Santiago" }]);
       }
     });
 
@@ -80,11 +85,28 @@ test("lectura clínica y permisos con D1 local", async t => {
       const record = (await get("?paciente=1")).body;
       const [budget] = record.budgets;
       const balance = budget.items[0].amount - record.payments[0].amount;
-      const saved = await post({
+      const proposal = {
         action: "savePaymentSchedule", patientId: original.id, budgetId: budget.id, installmentCount: 2, frequency: "monthly",
         firstDueOn: new Date(Date.now() + 86400000).toISOString().slice(0, 10), expectedBalance: balance, expectedActiveScheduleId: null,
-      });
+      };
+      const saved = await post(proposal);
       assert.equal(saved.status, 201);
+      const id = saved.body.paymentSchedule.id;
+      for (const trigger of [
+        "BEFORE INSERT ON payment_schedule_installments WHEN new.number=2 BEGIN SELECT RAISE(IGNORE); END",
+        "AFTER INSERT ON payment_schedule_installments WHEN new.number=2 BEGIN UPDATE payment_schedule_installments SET amount=amount+1 WHERE id=new.id; END",
+      ]) {
+        await db.prepare("CREATE TRIGGER interrupt_schedule " + trigger).run();
+        try {
+          const interrupted = await post({ ...proposal, expectedActiveScheduleId: id });
+          assert.ok(interrupted.status >= 400, "no confirmar una cuota omitida o distinta");
+          assert.equal(interrupted.body.paymentSchedule, undefined);
+          const [read] = (await get("?paciente=1")).body.budgets;
+          assert.deepEqual(read.paymentSchedules, [saved.body.paymentSchedule], "se conserva el plan anterior íntegro");
+        } finally {
+          await db.prepare("DROP TRIGGER interrupt_schedule").run();
+        }
+      }
       const edited = await post({ action: "setBudgetStatus", patientId: original.id, budgetId: budget.id, alta: false });
       assert.equal(edited.status, 200);
       assert.deepEqual(edited.body.budget.paymentSchedules, [saved.body.paymentSchedule]);

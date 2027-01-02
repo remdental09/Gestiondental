@@ -25,3 +25,15 @@ test("se rechazan antes de renderizar fechas inválidas, títulos no textuales y
     assert.throws(() => calendarPreview(invalid), /250/);
   }
 });
+
+test("la cita mostrada coincide con la que se guardará, sin truncar claves ni ajustar días inexistentes", () => {
+  const single = changes => calendarPreview({ ...batch, events: [{ ...event, ...changes }] }).events[0];
+  assert.equal(single({status:" cancelled "}).status, "cancelled");
+  assert.equal(single({eventId:event.eventId.repeat(512)}).eventId.length, 512);
+  for (const changes of [
+    {eventId:event.eventId.repeat(513)}, {startAt:"2026-02-30T18:00:00Z"},
+    {startAt:"2026-11-11T24:00:00Z"}, {startAt:"2026-11-12T18:00:00"},
+    {htmlLink:"http://localhost/"}, {status:"cancel"},
+  ]) assert.throws(() => single(changes));
+  assert.throws(() => calendarPreview({...batch, calendarId:batch.calendarId.repeat(200)}));
+});

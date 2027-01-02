@@ -12,6 +12,17 @@ type Reviewed=OdontogramChange&{decision:"accepted"|"rejected";toothText:string;
 /** Lo que se dice y se escribe en el segundo paso. `question` vacía: no hay ninguna pieza clara. */
 export type ChartStep={items:OdontogramChange[];question:string;needs:string[]};
 
+/** Una petición enviada puede haber escrito aunque falle su respuesta.
+ * Solo se libera la reserva si no se intentó ninguna escritura. */
+export function chartWriteFailure(writeStarted:boolean,current:()=>boolean){
+  if(writeStarted)return {saved:false,verified:false,verificationFailed:true,
+    message:"No se pudo comprobar el odontograma. Reléelo antes de repetir."};
+  const blocked={saved:false,verified:false,blocked:true,executed:false};
+  return current()
+    ? {...blocked,retry:true,message:"No se pudo leer la ficha. No se marcó nada."}
+    : {...blocked,cancelled:true,message:"La orden o la ficha cambió. No se marcó nada."};
+}
+
 export function chartStep(teeth:readonly Reviewed[],chart:Parameters<typeof cardsFromChanges>[1],contradictions:readonly string[]=[]):ChartStep {
   const doubts=new Map<number,string>();
   const doubt=(tooth:number,reason:string)=>{if(!doubts.has(tooth))doubts.set(tooth,reason);};

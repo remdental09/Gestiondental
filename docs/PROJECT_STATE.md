@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Aceptación local y lecturas íntegras · 2 de enero de 2027
+
+La carga de la ficha debe poder importar los módulos del DOM en Workers antes de cualquier petición. Inicio y Agenda comparten las confirmaciones por espacio y descartan respuestas antiguas. La ficha y la auditoría informan un error ante fallos transitorios de lectura. Solo se tolera la ausencia de tablas aditivas conocidas en esquemas anteriores. Recepción conserva los antecedentes clínicos al editar datos administrativos.
+
+El reemplazo de un plan de pago comprueba todas sus cuotas en la misma transacción. La vista previa y la importación de calendario validan el mismo lote sin recortar identidades. En el odontograma solo se puede volver a pedir aprobación si falló la lectura antes de enviar el guardado. Si el envío ya empezó, se conserva la reserva para evitar duplicados.
+
+Las pruebas de navegador usan perfiles y datos de ensayo aislados. Quedan por comprobar en un entorno de ensayo autorizado los dispositivos físicos, la voz real y las integraciones externas.
+
 ## Apertura del borrador de presupuesto · 1 de enero de 2027
 
 Niza dirige las peticiones de vista al editor identificado por ficha y borrador. En PC con pantalla admite un fragmento estable si Live ya eligió mostrar el único destino. Móvil y chat mantienen la petición visual explícita. «No lo veo» recupera solo la presentación reciente de la misma sesión y ficha, sin atravesar una pausa. La verificación exige dos observaciones del editor en primer plano. Un único rescate visual conserva las ediciones. Abrir no autoriza guardar ni enviar. El panel retira el aviso previo al cambiar de vista.

@@ -7,6 +7,22 @@ import {
   paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses,
 } from "@/db/schema";
 
+type LegacyTable = "payments" | "evolution_diagnoses" | "payment_schedules" | "payment_schedule_installments"
+  | "payment_schedule_allocations" | "payment_allocations" | "evolution_pieces" | "patient_intake_links" | "google_calendar_connections";
+
+/** Drizzle encadena la causa de D1. Solo una tabla aditiva ausente equivale a una colección vacía. */
+export function onMissingTable<T>(fallback: T, ...tables: LegacyTable[]) {
+  return (cause: unknown): T => {
+    let error = cause;
+    for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
+      const missing = /^(?:D1_ERROR:\s*)?no such table:\s*(?:main\.)?([a-z_]+)(?::\s*SQLITE_ERROR)?$/i.exec(error.message.trim());
+      if (missing && tables.some(table => table === missing[1].toLowerCase())) return fallback;
+      error = error.cause;
+    }
+    throw cause;
+  };
+}
+
 /**
  * La ficha individual y el inicio usan las mismas proyecciones, alcance y orden.
  * Agrupar en D1 las lecturas obligatorias de una sola ficha. No agrupar todas las
@@ -35,11 +51,11 @@ export async function loadRecordRows(db: ReturnType<typeof getDb>, ownerId: stri
   const [[ps, bs, as], [ns, pe, ts], pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows] = await Promise.all([
     patientId === undefined ? Promise.all(administrative) : db.batch(administrative),
     role === "recepcion" ? [[], [], []] as const : patientId === undefined ? Promise.all(clinical) : db.batch(clinical),
-    db.select().from(payments).where(mine(payments)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => []),
-    role === "recepcion" ? [] : db.select().from(evolutionDiagnoses).where(mine(evolutionDiagnoses)).orderBy(evolutionDiagnoses.id).catch(() => []),
-    db.select().from(paymentSchedules).where(mine(paymentSchedules)).orderBy(desc(paymentSchedules.createdAt)).catch(() => []),
-    db.select().from(paymentScheduleInstallments).where(mine(paymentScheduleInstallments)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => []),
-    db.select().from(paymentScheduleAllocations).where(mine(paymentScheduleAllocations)).orderBy(paymentScheduleAllocations.createdAt).catch(() => []),
+    db.select().from(payments).where(mine(payments)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(onMissingTable([], "payments")),
+    role === "recepcion" ? [] : db.select().from(evolutionDiagnoses).where(mine(evolutionDiagnoses)).orderBy(evolutionDiagnoses.id).catch(onMissingTable([], "evolution_diagnoses")),
+    db.select().from(paymentSchedules).where(mine(paymentSchedules)).orderBy(desc(paymentSchedules.createdAt)).catch(onMissingTable([], "payment_schedules")),
+    db.select().from(paymentScheduleInstallments).where(mine(paymentScheduleInstallments)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(onMissingTable([], "payment_schedule_installments")),
+    db.select().from(paymentScheduleAllocations).where(mine(paymentScheduleAllocations)).orderBy(paymentScheduleAllocations.createdAt).catch(onMissingTable([], "payment_schedule_allocations")),
   ]);
   return { ps, bs, as, ns, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows };
 }

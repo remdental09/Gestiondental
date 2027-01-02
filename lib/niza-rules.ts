@@ -59,6 +59,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "odontograma-reintento-previo", tipo: "clic-espera", motores: "clinico",
+    orden: ["marca las piezas"], ejemplo: "Marca las piezas en el odontograma",
+    regla: "Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.",
+    codigo: { archivo: "lib/niza-review-chart.ts", contiene: "chartWriteFailure" },
+    origen: { fecha: "2027-01-02", motivo: "En la prueba de evolución en dos pasos se bloqueaba el segundo intento tras una lectura fallida." },
+    prueba: "tests/niza-reintento-odontograma.test.mjs", estado: "vigente",
+  },
+  {
     id:"autorizacion-comun",tipo:"confirmacion",motores:"base",
     orden:["autorizo","te autorizo"],ejemplo:"Sí, te autorizo",
     regla:"«Autorizo» o «sí, autorizado» aceptan solo la propuesta vigente. Aplícala una vez sin repreguntar. Mostrar, dudar, negar o corregir no autoriza.",

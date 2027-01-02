@@ -123,6 +123,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **odontograma-reintento-previo**: Si falla la lectura previa y no se intentó escribir, pide una nueva confirmación. Si pudo escribirse, relee sin duplicar.
+  - Motor: clinico. Ejemplo: «Marca las piezas en el odontograma». Origen: 2027-01-02: En la prueba de evolución en dos pasos se bloqueaba el segundo intento tras una lectura fallida. Prueba: `tests/niza-reintento-odontograma.test.mjs`.
 - **secuencia-web-verificada**: Agrupa la navegación solicitada en complete_task. Para varias lecturas compatibles usa consult_patient_sequence. Comprueba el destino tras cada paso. Ante dudas relee sin repetir escrituras.
   - Motor: directo. Ejemplo: «Abre evoluciones y abre presupuestos». Origen: 2027-01-01: Reducir esperas entre acciones web y verificar el resultado de cada lectura. Prueba: `tests/niza-web-speed.test.mjs`.
 - **rescate-visual-adaptativo**: Opera directamente. Ante obstáculos revisa la interfaz y renueva referencias sin repetir acciones. Solo con permiso usa vídeo. Verifica el resultado.
